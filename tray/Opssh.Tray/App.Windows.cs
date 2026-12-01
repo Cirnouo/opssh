@@ -22,7 +22,8 @@ public sealed partial class App
     }
 
     private bool SetLoginStartup(bool enabled) =>
-        (enabled || !defaultAgentActive && !changingDefaultAgent && defaultAgent.Read() is { Enabled: false, Before: null }) &&
+        (enabled || !defaultAgentActive && !changingDefaultAgent &&
+            defaultAgent.Read() is { Enabled: false, Pending: null, LegacyInterrupted: false }) &&
         LoginStartup.Set(enabled) == (enabled ? LoginStartupStatus.On : LoginStartupStatus.Off);
 
     private async Task CompleteInstallationAsync(bool enableDefaultAgent)
@@ -81,11 +82,16 @@ public sealed partial class App
         defaultAgentActive = false;
         var desired = defaultAgent.Read();
         defaultAgentDesired = desired?.Enabled == true;
-        if (desired is null || desired.Before is not null)
+        if (desired is null || desired.Pending is not null || desired.LegacyInterrupted)
             ShowMessage("Startup.DefaultRecovery");
         else if (desired.Enabled)
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            if (!await defaultAgent.CanResumeAsync(desired, LoginStartup.Read() == LoginStartupStatus.On, timeout.Token))
+            {
+                if (current == session && !quitting) ShowMessage("Startup.DefaultRecovery");
+                return;
+            }
             if (!await SetAgentPipeAsync(current, true, timeout.Token) && current == session)
                 ShowMessage("Error.PipeUnavailable");
         }

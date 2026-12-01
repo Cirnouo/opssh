@@ -49,7 +49,7 @@ opssh 已作为默认 SSH 代理时，直接使用 Windows OpenSSH。若要为�
 $env:SSH_AUTH_SOCK = $previousSshAuthSock
 ```
 
-开启 **登录 Windows 时启动** 后，可在 **设置 → SSH 集成** 中将 opssh 设为系统默认 SSH 代理。默认管道生效后，PowerShell 卡片会隐藏。对话框会显示正在执行的步骤。停止和禁用自动运行的 Windows OpenSSH 代理时，Windows 可能会要求管理员批准。退出 opssh 会释放管道，默认代理选择仍然保留。关闭默认代理开关后，选择 **恢复 OpenSSH** 可恢复 Windows 服务。关闭开机自启时，opssh 也会在需要时先询问是否恢复 OpenSSH。
+开启 **登录 Windows 时启动** 后，可在 **设置 → SSH 集成** 中将 opssh 设为系统默认 SSH 代理。默认管道生效后，PowerShell 卡片会隐藏。对话框会显示正在执行的步骤。需要管理员批准时，开关和确认按钮会显示 Windows 盾牌。一次批准涵盖全部服务操作及失败后的还原。即使使用其他管理员的凭据，托盘和 SSH 会话仍属于你的 Windows 账户。如果操作中断，可选择 **重试未完成的切换**。退出 opssh 会释放管道，默认代理选择仍然保留。关闭默认代理开关后，选择 **恢复 OpenSSH** 可恢复 Windows 服务。关闭开机自启时，opssh 也会在需要时先询问是否恢复 OpenSSH。
 
 在 **设置 → 启动** 中开启 **等待 1Password 启动**，1Password 就绪时会收到 Windows 通知。点击通知、选择账户，然后选择 **在 1Password 中继续** 来请求授权。选择当前账户会保留其保险库范围、密钥、授权和活动。
 

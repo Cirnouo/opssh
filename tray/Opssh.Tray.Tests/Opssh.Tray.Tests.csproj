@@ -19,6 +19,8 @@
     <Compile Include="../Opssh.Tray/Strings.cs" Link="Strings.cs" />
     <Compile Include="../Opssh.Tray/UiPreferences.cs" Link="UiPreferences.cs" />
     <Compile Include="../Opssh.Tray/DefaultAgent.cs" Link="DefaultAgent.cs" />
+    <Compile Include="../Opssh.Tray/BundledServiceHelper.cs" Link="BundledServiceHelper.cs" />
+    <Compile Include="../Opssh.Tray/ServiceTransaction.cs" Link="ServiceTransaction.cs" />
     <Compile Include="../Opssh.Tray/OpenSshService.cs" Link="OpenSshService.cs" />
     <Compile Include="../Opssh.Tray/LoginStartup.cs" Link="LoginStartup.cs" />
     <Compile Include="../Opssh.Tray/OnePasswordAccounts.cs" Link="OnePasswordAccounts.cs" />

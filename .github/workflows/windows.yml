@@ -161,7 +161,7 @@ jobs:
         run: |
           $release = (Get-Item -LiteralPath .artifacts/ci/release).FullName
           $version = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $release 'opssh-tray.dll')).Version.ToString(3)
-          foreach ($name in @('opssh-tray.exe', 'opssh-tray.dll', 'opssh-core.exe')) {
+          foreach ($name in @('opssh-tray.exe', 'opssh-tray.dll', 'opssh-core.exe', 'opssh-agent-helper.exe')) {
               if ((Get-AuthenticodeSignature -LiteralPath (Join-Path $release $name)).Status -ne 'NotSigned') {
                   throw "The first-party Windows binary has an unexpected signature state: $name"
               }

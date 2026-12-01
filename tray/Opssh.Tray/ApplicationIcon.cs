@@ -16,6 +16,8 @@ internal sealed class ApplicationIcon
     private const int GenericIcon = 32512; // IDI_APPLICATION
     private int extracting;
 
+    internal static byte[]? ReadElevationShield() => Draw(LoadIconW(0, 32518)); // IDI_SHIELD
+
     internal async Task<byte[]?> ReadAsync(ProcessIdentity process, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

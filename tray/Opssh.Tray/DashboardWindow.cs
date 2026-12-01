@@ -21,7 +21,9 @@ internal sealed record DashboardActions(
     Func<bool, Action<DefaultAgentStage>, CancellationToken, Task<string?>> SetDefaultAgent,
     Func<bool>? GetDefaultAgentActive = null,
     Func<string, object?, Task<Result>>? DiscoveryControl = null,
-    DiagnosticActions? Diagnostics = null);
+    DiagnosticActions? Diagnostics = null,
+    Func<bool, bool>? RequiresServiceElevation = null,
+    Func<bool?>? GetPendingAgentTarget = null);
 
 public sealed partial class DashboardWindow : Window
 {

@@ -98,15 +98,21 @@ try {
     Invoke-Checked 'fixture-build' go @('build','-mod=readonly','-trimpath','-tags','opssh_fixture',$linkerFlags,'-o',(Join-Path $interopDir 'opssh-core.exe'),'./cmd/opssh-core')
     Invoke-Checked 'go-tray-interop' dotnet @($driver,'--go-interop')
 
+    $serviceHelper = Join-Path $interopDir 'opssh-agent-helper.exe'
+    Invoke-Checked 'service-helper-build' go @('build','-mod=readonly','-trimpath','-ldflags=-H windowsgui','-o',
+        $serviceHelper,'./cmd/opssh-agent-helper')
     Invoke-Checked 'tray-restore' dotnet @('restore',$tray,'--locked-mode')
-    Invoke-Checked 'tray-publish' dotnet @('publish',$tray,'--no-restore','-c','Release','-p:DebugType=none','-p:DebugSymbols=false','-o',$releaseDir)
+    Invoke-Checked 'tray-publish' dotnet @('publish',$tray,'--no-restore','-c','Release','-p:DebugType=none',
+        '-p:DebugSymbols=false','-p:OpsshHelperPrebuilt=true',"-p:OpsshBuiltHelper=$serviceHelper",'-o',$releaseDir)
     Invoke-Checked 'core-build' go @('build','-mod=readonly','-trimpath',$linkerFlags,'-o',(Join-Path $releaseDir 'opssh-core.exe'),'./cmd/opssh-core')
 
-    foreach ($name in @('opssh-core.exe','opssh-tray.exe','opssh-tray.dll','opssh-tray.pri','Microsoft.UI.Xaml.dll')) {
+    foreach ($name in @('opssh-core.exe','opssh-agent-helper.exe','opssh-tray.exe','opssh-tray.dll','opssh-tray.pri','Microsoft.UI.Xaml.dll')) {
         $item = Get-Item -LiteralPath (Join-Path $releaseDir $name)
         if ($item.Length -eq 0) { throw "Empty release component: $name" }
     }
     $trayAssembly = Join-Path $releaseDir 'opssh-tray.dll'
+    & dotnet $driver --verify-service-helper $releaseDir
+    if ($LASTEXITCODE -ne 0) { throw 'The release service helper does not match the published tray.' }
     if ([Reflection.AssemblyName]::GetAssemblyName($trayAssembly).Version -ne [Version]"$version.0") {
         throw 'The published tray assembly version differs from the project Version.'
     }

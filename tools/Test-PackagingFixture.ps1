@@ -13,7 +13,7 @@ $packages = Join-Path $OutputDirectory 'packages'
 New-Item -ItemType Directory -Path $release,$legal,(Join-Path $release 'zh-Hans'),(Join-Path $legal 'licenses/fixture') | Out-Null
 
 $fixtureFiles = @(
-    'opssh-core.exe', 'opssh-tray.exe', 'opssh-tray.pri', 'Microsoft.UI.Xaml.dll',
+    'opssh-core.exe', 'opssh-agent-helper.exe', 'opssh-tray.exe', 'opssh-tray.pri', 'Microsoft.UI.Xaml.dll',
     'opssh-tray.deps.json', 'opssh-tray.runtimeconfig.json', 'coreclr.dll', 'hostfxr.dll',
     'opssh-tray.pdb', 'zh-Hans\Microsoft.UI.Xaml.dll.mui'
 )
@@ -63,7 +63,7 @@ try {
 & $builder -Version '255.255.65534' -ReleaseDirectory $release -OutputDirectory $packages -LegalDirectory $legal -WixPath $WixPath
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $packages 'payload-manifest.json') | ConvertFrom-Json
 $expectedPaths = @(
-    'coreclr.dll', 'hostfxr.dll', 'LICENSE', 'Microsoft.UI.Xaml.dll', 'opssh-core.exe',
+    'coreclr.dll', 'hostfxr.dll', 'LICENSE', 'Microsoft.UI.Xaml.dll', 'opssh-agent-helper.exe', 'opssh-core.exe',
     'opssh-tray.deps.json', 'opssh-tray.dll', 'opssh-tray.exe', 'opssh-tray.pri',
     'opssh-tray.runtimeconfig.json', 'THIRD-PARTY-NOTICES.md', 'zh-Hans/Microsoft.UI.Xaml.dll.mui',
     'licenses/fixture/LICENSE', 'licenses/wix/wix-7.0.1-source.zip'

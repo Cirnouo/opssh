@@ -42,6 +42,11 @@ public sealed partial class DashboardWindow
             CloseButtonText = Strings.Get("Dashboard.Cancel"),
             DefaultButton = ContentDialogButton.Close
         };
+        if (!confirmed && actions.RequiresServiceElevation?.Invoke(enable) == true)
+        {
+            dialog.PrimaryButtonStyle = StyleFor("DashboardElevationButtonStyle");
+            AutomationProperties.SetHelpText(dialog, Strings.Get("Startup.ElevationRequired"));
+        }
         dialog.Resources["ContentDialogSeparatorThickness"] = new Thickness(0);
         var token = windowLifetime.Token;
         var change = Task.CompletedTask;

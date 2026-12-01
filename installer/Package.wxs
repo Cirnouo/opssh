@@ -50,11 +50,13 @@
                            Property="OpsshTrayRunning" RebootPrompt="no" />
     <util:CloseApplication Id="DetectOpsshCore" Target="opssh-core.exe"
                            Property="OpsshCoreRunning" RebootPrompt="no" />
+    <util:CloseApplication Id="DetectOpsshHelper" Target="opssh-agent-helper.exe"
+                           Property="OpsshHelperRunning" RebootPrompt="no" />
     <CustomAction Id="OpsshInUse" Error="Quit opssh before installing, repairing, or removing it." />
     <InstallExecuteSequence>
       <Custom Action="override Wix4CloseApplications_$(sys.BUILDARCHSHORT)" After="CostFinalize" />
       <Custom Action="OpsshInUse" After="Wix4CloseApplications_$(sys.BUILDARCHSHORT)"
-              Condition="OpsshTrayRunning OR OpsshCoreRunning" />
+              Condition="OpsshTrayRunning OR OpsshCoreRunning OR OpsshHelperRunning" />
       <Custom Action="override Wix4CheckRebootRequired_$(sys.BUILDARCHSHORT)" Suppress="yes" />
     </InstallExecuteSequence>
 

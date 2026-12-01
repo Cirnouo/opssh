@@ -54,11 +54,14 @@ internal sealed class CoreProcess : IDisposable
         }
     }
 
-    private static NamedPipeServerStream CreatePrivateServer(string name)
+    internal static NamedPipeServerStream CreatePrivateServer(string name, bool allowServiceHelper = false)
     {
         using var identity = WindowsIdentity.GetCurrent();
         var sid = identity.User?.Value ?? throw new IOException("Could not identify the tray user.");
-        if (!Native.ConvertStringSecurityDescriptorToSecurityDescriptorW($"D:P(A;;GA;;;{sid})", 1, out var descriptor, 0))
+        var access = $"D:P(A;;GA;;;{sid})";
+        if (allowServiceHelper)
+            access += "(A;;GA;;;BA)(A;;GA;;;SY)";
+        if (!Native.ConvertStringSecurityDescriptorToSecurityDescriptorW(access, 1, out var descriptor, 0))
             throw Failure("Could not set the private pipe permissions.");
         try
         {
@@ -93,6 +96,9 @@ internal sealed class CoreProcess : IDisposable
             Native.LocalFree(descriptor);
         }
     }
+
+    internal static bool IsConnectedClient(NamedPipeServerStream server, int expectedPid) =>
+        Native.GetNamedPipeClientProcessId(server.SafePipeHandle, out var pid) && pid == expectedPid;
 
     private static SafeWaitHandle Duplicate(nint original, uint access, bool sameAccess)
     {

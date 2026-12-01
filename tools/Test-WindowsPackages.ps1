@@ -118,7 +118,8 @@ try {
         if ($forbidden -in $tables) { throw "Unexpected MSI table $forbidden." }
     }
     if ('Wix4CloseApplication' -notin $tables) { throw 'The MSI is missing the running opssh guard.' }
-    $guardTargets = @{ 'opssh-tray.exe' = 'OpsshTrayRunning'; 'opssh-core.exe' = 'OpsshCoreRunning' }
+    $guardTargets = @{ 'opssh-tray.exe' = 'OpsshTrayRunning'; 'opssh-core.exe' = 'OpsshCoreRunning';
+        'opssh-agent-helper.exe' = 'OpsshHelperRunning' }
     foreach ($row in Get-MsiRows 'Wix4CloseApplication' 9) {
         $values = $row.Values
         if (!$guardTargets.ContainsKey($values[1]) -or $values[3] -or $values[4] -cne '0' -or
@@ -127,7 +128,7 @@ try {
         }
         $guardTargets.Remove($values[1])
     }
-    if ($guardTargets.Count) { throw 'The MSI must check both the tray and the core.' }
+    if ($guardTargets.Count) { throw 'The MSI must check the tray, core and active service helper.' }
     $properties = @{}
     foreach ($row in Get-MsiRows 'Property' 2) { $properties.Add($row.Values[0], $row.Values[1]) }
     if ($properties.ProductVersion -cne $Version -or $properties.UpgradeCode -cne '{51789FE4-B851-4225-8E02-B09E6E2C4696}' -or
@@ -186,7 +187,7 @@ try {
     }
     if (!$actions.ContainsKey('Wix4CloseApplications_X64') -or !$actions.ContainsKey('OpsshInUse') -or
         $actions.Wix4CloseApplications_X64 -ge $actions.OpsshInUse -or $actions.OpsshInUse -ge $actions.InstallValidate -or
-        $actionConditions.Wix4CloseApplications_X64 -or $actionConditions.OpsshInUse -cne 'OpsshTrayRunning OR OpsshCoreRunning' -or
+        $actionConditions.Wix4CloseApplications_X64 -or $actionConditions.OpsshInUse -cne 'OpsshTrayRunning OR OpsshCoreRunning OR OpsshHelperRunning' -or
         $actions.ContainsKey('Wix4CloseApplicationsDeferred_X64') -or $actions.ContainsKey('Wix4CheckRebootRequired_X64')) {
         throw 'The running opssh guard must execute before MSI validation and changes.'
     }

@@ -1,0 +1,23 @@
+<Project>
+  <PropertyGroup>
+    <OpsshBuiltHelper Condition="'$(OpsshBuiltHelper)' == ''">$(MSBuildProjectDirectory)\$(BaseIntermediateOutputPath)service-helper\opssh-agent-helper.exe</OpsshBuiltHelper>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(OpsshBuiltHelper)" Link="opssh-agent-helper.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="BindOpsshServiceHelper" BeforeTargets="GetAssemblyAttributes">
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(OpsshBuiltHelper)'))" Condition="'$(OpsshHelperPrebuilt)' != 'true'" />
+    <Exec Condition="'$(OpsshHelperPrebuilt)' != 'true'" WorkingDirectory="$(MSBuildProjectDirectory)\..\.."
+          EnvironmentVariables="CGO_ENABLED=0;GOOS=windows;GOARCH=amd64"
+          Command="go build -mod=readonly -trimpath &quot;-ldflags=-H windowsgui&quot; -o &quot;$(OpsshBuiltHelper)&quot; ./cmd/opssh-agent-helper" />
+    <GetFileHash Files="$(OpsshBuiltHelper)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_OpsshHashedHelper" />
+    </GetFileHash>
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>OpsshServiceHelperSHA256</_Parameter1>
+        <_Parameter2>@(_OpsshHashedHelper-&gt;'%(FileHash)')</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
+</Project>
