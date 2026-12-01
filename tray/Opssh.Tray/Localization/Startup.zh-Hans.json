@@ -4,6 +4,7 @@
   "Startup.Later": "稍后",
   "Startup.ElevationRequired": "需要管理员权限。",
   "Startup.RetryChange": "重试未完成的切换",
+  "Startup.LocalSelectionCleared": "opssh 已切回专用管道。另行安装的 Windows OpenSSH 服务当前已停止。",
   "Startup.DefaultNotStarted": "无法验证 OpenSSH 服务或 opssh 服务组件，切换尚未开始。",
   "Startup.ToastUnavailable": "Windows 无法显示 1Password 授权通知。",
   "Startup.DefaultRequiresLogin": "请先开启开机自启，再将 opssh 设为默认 SSH 代理。",

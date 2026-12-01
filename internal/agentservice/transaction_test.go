@@ -364,7 +364,8 @@ func TestPendingSCMIsNotRacedOrStolen(t *testing.T) {
 	other.OwnerSID = "S-1-5-21-900-800-700-1000"
 	expect(t, tx.run(ctx, other, first, enable, false), "busy")
 	expect(t, tx.run(ctx, owner, first, enable, false), pending)
-	expect(t, len(m.moves), 1)
+	expect(t, len(m.moves), 2)
+	expect(t, m.moves[1], m.moves[0]) // a retry can only repeat the pending direction
 	m.hold = false
 	m.state = *j.record.Next
 	m.owner = noPipe
@@ -374,6 +375,38 @@ func TestPendingSCMIsNotRacedOrStolen(t *testing.T) {
 	expect(t, m.state, running)
 	expect(t, m.owner, inboxPipe)
 	expect(t, p.events, []string{"rollback", "undo-save"})
+}
+
+func TestRecoverCheckpointBeforeSCMReceivedStop(t *testing.T) {
+	tx, j, m, _ := fixture(running, inboxPipe)
+	next := running
+	next.Running = false
+	r := &record{Version: 1, Phase: pending, Request: first, binding: owner, Action: enable,
+		Before: running, Current: running, Next: &next, PipeBefore: inboxPipe}
+	if err := j.write(r); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, tx.run(context.Background(), owner, first, enable, false), "failed")
+	expect(t, m.moves, []snapshot{next, running})
+	expect(t, m.owner, inboxPipe)
+	expect(t, j.record, (*record)(nil))
+}
+
+func TestAbortBoundTakeoverAfterStartupRegistrationChanges(t *testing.T) {
+	tx, j, m, p := fixture(running, inboxPipe)
+	ctx := context.Background()
+	p.desired = true
+	p.fail = "confirm"
+	expect(t, tx.run(ctx, owner, first, enable, false), pending)
+	expect(t, j.record.Phase, claimed)
+	expect(t, tx.run(ctx, owner, second, abortEnable, false), pending)
+	expect(t, m.owner, trayCorePipe)
+	p.fail = ""
+	expect(t, tx.run(ctx, owner, first, abortEnable, false), "restored")
+	expect(t, m.state, running)
+	expect(t, m.owner, inboxPipe)
+	expect(t, j.record, (*record)(nil))
+	expect(t, tx.run(ctx, owner, first, abortEnable, false), "restored")
 }
 
 func TestPipeConflictAndUnrelatedServiceDriftPreserveRecovery(t *testing.T) {

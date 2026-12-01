@@ -14,6 +14,7 @@ internal enum DefaultAgentStage
     ConfiguringOpenSsh,
     StartingOpenSsh,
     OpenSshAbsent,
+    LocalSelectionCleared,
     Saving,
     RollingBack,
     RollingBackAfterFailure
@@ -97,7 +98,7 @@ internal sealed class DefaultAgent(IOpenSshService service, string path, IServic
             return false;
         if (state.Machine)
             return observed is { Claim: AgentClaim.Owned, Confirmed: true };
-        return Unclaimed(observed) && (!observed.Service.Exists || state.Legacy && observed.Service is { Start: 4, Running: false });
+        return Unclaimed(observed) && (!observed.Service.Exists || state.Legacy && observed.Service is { Start: 3 or 4, Running: false });
     }
 
     internal async Task<string?> SetAsync(bool enabled, Func<bool, CancellationToken, Task<bool>> alias,
@@ -107,7 +108,8 @@ internal sealed class DefaultAgent(IOpenSshService service, string path, IServic
         var before = Read();
         if (before is null)
             return "Error.ConfigurationWrite";
-        if (before.LegacyInterrupted || before.Pending is { } outstanding && outstanding.To != enabled)
+        bool abortEnable = !enabled && before.Pending is { From: false, To: true };
+        if (before.LegacyInterrupted || before.Pending is { } outstanding && outstanding.To != enabled && !abortEnable)
             return "Startup.DefaultRecovery";
 
         Intent? pending = before.Pending;
@@ -116,6 +118,34 @@ internal sealed class DefaultAgent(IOpenSshService service, string path, IServic
         {
             cancellation.ThrowIfCancellationRequested();
             var observed = await service.InspectAsync(pending?.Nonce, cancellation);
+            if (abortEnable)
+            {
+                // Another installation can take ownership only after our receipt
+                // has been retired. A lost final reply then needs local cleanup.
+                if (!Unclaimed(observed) && observed.Claim != AgentClaim.Other)
+                {
+                    if (!pending!.Machine || !observed.Match || observed.Claim is not (AgentClaim.Owned or AgentClaim.Pending))
+                        return "Startup.DefaultRecovery";
+                    var result = await authorization.RunAsync(pending.Nonce, AgentServiceAction.AbortEnable,
+                        (step, token) => step switch
+                        {
+                            "ready" or "undo-save" => Task.FromResult(true),
+                            "rollback" => ReportRollback(),
+                            "undo-pipe-off" => alias(false, token),
+                            "undo-pipe-on" => alias(true, token),
+                            _ => Task.FromResult(false)
+                        }, cancellation);
+                    if (result != "restored") return "Startup.DefaultRecovery";
+                }
+                if (!await alias(false, cancellation)) return "Error.PipeUnavailable";
+                Save(new(2, false));
+                return null;
+            }
+            Task<bool> ReportRollback()
+            {
+                report?.Invoke(DefaultAgentStage.RollingBack);
+                return Task.FromResult(true);
+            }
             if (pending is { VerifiedTerminal: true, To: false } completed &&
                 !(observed is { Claim: AgentClaim.Released, Match: true, Confirmed: false }))
             {
@@ -133,7 +163,11 @@ internal sealed class DefaultAgent(IOpenSshService service, string path, IServic
                 return "Startup.DefaultRecovery";
             if (pending is null)
             {
-                if (observed.Drift || observed is { Claim: AgentClaim.Owned, Confirmed: false })
+                // Removing the optional OpenSSH feature leaves our confirmed receipt
+                // and pipe to release. The helper verifies them again before release.
+                bool releasingRemovedService = !enabled && before is { Enabled: true, Machine: true } &&
+                    observed is { Claim: AgentClaim.Owned, Confirmed: true, Service.Exists: false, Pipe: "self" or "none" };
+                if (observed.Drift && !releasingRemovedService || observed is { Claim: AgentClaim.Owned, Confirmed: false })
                     return "Startup.DefaultRecovery";
                 if (enabled == before.Enabled)
                 {
@@ -143,6 +177,20 @@ internal sealed class DefaultAgent(IOpenSshService service, string path, IServic
                     return await alias(enabled, cancellation) ? null : "Error.PipeUnavailable";
                 }
                 var current = observed.Service;
+                if (!enabled && !before.Machine && Unclaimed(observed) && current.Exists &&
+                    (observed is { Pipe: "inbox", Service: { Automatic: true, Running: true } } ||
+                     observed is { Pipe: "none", Service.Running: false }))
+                {
+                    // A separately installed service is already serving or holds its own
+                    // stopped configuration. This inactive local preference owns neither.
+                    report?.Invoke(DefaultAgentStage.ReleasingPipe);
+                    if (!await alias(false, cancellation))
+                        return "Error.PipeUnavailable";
+                    if (!current.Running) report?.Invoke(DefaultAgentStage.LocalSelectionCleared);
+                    report?.Invoke(DefaultAgentStage.Saving);
+                    try { Save(new(2, false)); return null; }
+                    catch (Exception ex) when (IsFailure(ex)) { return "Error.ConfigurationWrite"; }
+                }
                 if (enabled && current is { Automatic: true, Running: false })
                     return "Startup.OpenSshStopped";
                 if (enabled && observed.Pipe != "none" && !(observed.Pipe == "inbox" && current is { Automatic: true, Running: true }))
@@ -188,7 +236,8 @@ internal sealed class DefaultAgent(IOpenSshService service, string path, IServic
             }
 
             var saved = before.Pending is not null && before.Enabled == intent.To;
-            var outcome = await authorization.RunAsync(intent.Nonce, enabled, HandleAsync, cancellation);
+            var outcome = await authorization.RunAsync(intent.Nonce,
+                enabled ? AgentServiceAction.Enable : AgentServiceAction.Restore, HandleAsync, cancellation);
             if (outcome == "done")
                 return null;
             if (outcome == "pending")

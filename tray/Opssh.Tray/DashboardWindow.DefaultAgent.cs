@@ -53,6 +53,7 @@ public sealed partial class DashboardWindow
         var running = false;
         var succeeded = false;
         var serviceAbsent = false;
+        var localSelectionCleared = false;
         DefaultAgentStage? lastStage = null;
         AgentStep? lastStep = null;
 
@@ -114,7 +115,8 @@ public sealed partial class DashboardWindow
             if (key == "Startup.DefaultChangeFailed" && lastStage != DefaultAgentStage.RollingBackAfterFailure)
                 key = "Dashboard.DefaultChangeFailed";
             summary.Message = Strings.Get(key ?? (enable ? "Dashboard.DefaultEnabled" :
-                serviceAbsent ? "Dashboard.DefaultRestoredWithoutService" : "Dashboard.DefaultRestored"));
+                serviceAbsent ? "Dashboard.DefaultRestoredWithoutService" :
+                localSelectionCleared ? "Startup.LocalSelectionCleared" : "Dashboard.DefaultRestored"));
             summary.IsOpen = true;
             dialog.CloseButtonText = Strings.Get("Dashboard.DefaultClose");
             dialog.DefaultButton = ContentDialogButton.Close;
@@ -124,6 +126,11 @@ public sealed partial class DashboardWindow
         {
             if (closed)
                 return;
+            if (stage == DefaultAgentStage.LocalSelectionCleared)
+            {
+                localSelectionCleared = true;
+                return;
+            }
             if (lastStep is not null)
             {
                 SetAgentStepState(lastStep, stage == DefaultAgentStage.RollingBackAfterFailure

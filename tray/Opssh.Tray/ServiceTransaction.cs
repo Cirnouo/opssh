@@ -7,9 +7,11 @@ using System.Text;
 
 namespace Opssh.Tray;
 
+internal enum AgentServiceAction { Enable, Restore, AbortEnable }
+
 internal interface IServiceTransaction
 {
-    Task<string> RunAsync(string nonce, bool enable, Func<string, CancellationToken, Task<bool>> handle,
+    Task<string> RunAsync(string nonce, AgentServiceAction action, Func<string, CancellationToken, Task<bool>> handle,
         CancellationToken cancellation);
 }
 
@@ -23,7 +25,7 @@ internal sealed class ServiceTransaction : IServiceTransaction
         return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
     }
 
-    public async Task<string> RunAsync(string nonce, bool enable, Func<string, CancellationToken, Task<bool>> handle,
+    public async Task<string> RunAsync(string nonce, AgentServiceAction action, Func<string, CancellationToken, Task<bool>> handle,
         CancellationToken cancellation)
     {
         if (!Guid.TryParseExact(nonce, "N", out var id) || id.ToString("N") != nonce)
@@ -64,7 +66,7 @@ internal sealed class ServiceTransaction : IServiceTransaction
             if (await Task.WhenAny(connected, exited) == exited && !connected.IsCompleted)
             {
                 await exited;
-                return "failed";
+                throw new IOException("The service helper exited before connecting.");
             }
             await connected;
             if (helper.HasExited || !CoreProcess.IsConnectedClient(server, helper.Id))
@@ -72,11 +74,11 @@ internal sealed class ServiceTransaction : IServiceTransaction
 
             using var reader = new StreamReader(server, new UTF8Encoding(false, true), false, 128, leaveOpen: true);
             using var writer = new StreamWriter(server, new UTF8Encoding(false), 128, leaveOpen: true) { NewLine = "\n" };
-            return await ExchangeAsync(reader, writer, enable, handle, cancellation);
+            return await ExchangeAsync(reader, writer, action, handle, cancellation);
         }
     }
 
-    internal static async Task<string> ExchangeAsync(TextReader reader, TextWriter writer, bool enable,
+    internal static async Task<string> ExchangeAsync(TextReader reader, TextWriter writer, AgentServiceAction action,
         Func<string, CancellationToken, Task<bool>> handle, CancellationToken cancellation)
     {
         using var channel = new CancellationTokenSource(TimeSpan.FromMinutes(3));
@@ -121,7 +123,13 @@ internal sealed class ServiceTransaction : IServiceTransaction
             return "write-failed";
         if (cancellation.IsCancellationRequested)
             return "canceled";
-        await SendAsync(enable ? "enable" : "restore");
+        await SendAsync(action switch
+        {
+            AgentServiceAction.Enable => "enable",
+            AgentServiceAction.Restore => "restore",
+            AgentServiceAction.AbortEnable => "abort-enable",
+            _ => throw new InvalidDataException("Unknown service operation.")
+        });
         var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var registration = cancellation.Register(() => canceled.TrySetResult());
@@ -149,6 +157,7 @@ internal sealed class ServiceTransaction : IServiceTransaction
                         var saved = await handle(step, channel.Token);
                         await SendAsync(saved ? "ok" : "fail");
                         return saved ? "done" : "pending";
+                    case "restored" when action == AgentServiceAction.AbortEnable:
                     case "pending": case "failed": case "canceled": case "busy": case "occupied": case "stopped-auto":
                         return step;
                     default:

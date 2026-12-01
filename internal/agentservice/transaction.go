@@ -8,12 +8,13 @@ import (
 )
 
 const (
-	enable    = "enable"
-	restore   = "restore"
-	pending   = "pending"
-	claimed   = "claimed"
-	released  = "released"
-	maxRecord = 4096
+	enable      = "enable"
+	restore     = "restore"
+	abortEnable = "abort-enable"
+	pending     = "pending"
+	claimed     = "claimed"
+	released    = "released"
+	maxRecord   = 4096
 )
 
 type binding struct {
@@ -153,12 +154,15 @@ func (t transaction) write(r *record) error {
 }
 
 func (t transaction) run(ctx context.Context, owner binding, request, action string, removal bool) string {
-	if !lowerHex(request, 32) || (action != enable && action != restore) || removal && action != restore {
+	if !lowerHex(request, 32) || (action != enable && action != restore && action != abortEnable) || removal && action != restore {
 		return "failed"
 	}
 	old, err := t.store.read()
 	if err != nil {
 		return pending
+	}
+	if action == abortEnable {
+		return t.abortEnable(ctx, owner, request, old)
 	}
 	if old != nil {
 		if !old.valid() {
@@ -172,7 +176,7 @@ func (t transaction) run(ctx context.Context, owner binding, request, action str
 				return pending
 			}
 			if old.Phase == pending {
-				return t.rollback(old, "failed")
+				return t.recover(ctx, old, "failed")
 			}
 			return t.replay(ctx, old)
 		}
@@ -235,6 +239,28 @@ func (t transaction) run(ctx context.Context, owner binding, request, action str
 		return t.rollback(r, "canceled")
 	}
 	return t.finish(r)
+}
+
+// A lost startup registration can no longer support a pending enable. Only
+// compensate the exact protected request. Never begin a new takeover here.
+func (t transaction) abortEnable(ctx context.Context, owner binding, request string, old *record) string {
+	if old == nil {
+		return "restored"
+	}
+	if !old.valid() || old.binding != owner || old.Request != request || old.Action != enable {
+		return pending
+	}
+	if old.Phase == claimed {
+		actual, err := t.service.read(ctx)
+		if err != nil || actual != old.Current {
+			return pending
+		}
+		old.Phase, old.Confirmed, old.PipeRequested = pending, false, true
+		if t.write(old) != nil {
+			return pending
+		}
+	}
+	return t.recover(ctx, old, "restored")
 }
 
 func (t transaction) forward(ctx context.Context, r *record) error {
@@ -388,6 +414,31 @@ func (t transaction) complete(r *record) string {
 		_ = t.write(nil)
 	}
 	return "done"
+}
+
+// On a new, bound request, settle a start/stop whose write-ahead checkpoint
+// outlived the helper. SCM accepts an identical direction even when the old
+// helper never reached the call. Observe its result before issuing the inverse.
+func (t transaction) recover(ctx context.Context, r *record, outcome string) string {
+	if r.Next != nil && r.Next.Running != r.Current.Running {
+		actual, err := t.service.read(ctx)
+		if err != nil || actual != r.Current && actual != *r.Next {
+			return pending
+		}
+		if actual == r.Current {
+			pipe, err := t.service.pipe()
+			if err != nil || pipe != noPipe && (r.Next.Running || pipe != inboxPipe) {
+				return pending
+			}
+			// A concurrent SCM completion may reject a redundant command.
+			// Only a verified target state makes compensation possible.
+			_ = t.service.apply(ctx, actual, *r.Next)
+			if actual, err = t.service.read(ctx); err != nil || actual != *r.Next {
+				return pending
+			}
+		}
+	}
+	return t.rollback(r, outcome)
 }
 
 func (t transaction) rollback(r *record, outcome string) string {

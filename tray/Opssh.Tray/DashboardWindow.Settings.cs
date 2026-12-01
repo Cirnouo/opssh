@@ -82,7 +82,7 @@ public sealed partial class DashboardWindow
             Padding = new Thickness(0),
             Visibility = Visibility.Collapsed
         };
-        restoreDefaultAgent.Click += async (_, _) => await ChangeDefaultAgentAsync(actions.GetPendingAgentTarget?.Invoke() ?? false);
+        restoreDefaultAgent.Click += async (_, _) => await ChangeDefaultAgentAsync(loginStartup.IsOn && actions.GetPendingAgentTarget?.Invoke() == true);
         defaultAgentShield = new ElevationShieldIcon();
         var agentToggle = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6,
             Children = { defaultAgentShield, defaultAgent } };
@@ -157,8 +157,9 @@ public sealed partial class DashboardWindow
         var needsConsent = actions.RequiresServiceElevation?.Invoke(pending ?? !defaultAgent.IsOn) == true;
         defaultAgentShield.Visibility = needsConsent ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetHelpText(defaultAgent, needsConsent ? Strings.Get("Startup.ElevationRequired") : "");
-        restoreDefaultAgent.Content = Strings.Get(pending is null ? "Dashboard.DisableDefaultAction" : "Startup.RetryChange");
-        restoreDefaultAgent.Visibility = pending is not null || startup is (LoginStartupStatus.Conflict or LoginStartupStatus.Unavailable) &&
+        restoreDefaultAgent.Content = Strings.Get(pending is null || pending == true && !loginStartup.IsOn
+            ? "Dashboard.DisableDefaultAction" : "Startup.RetryChange");
+        restoreDefaultAgent.Visibility = pending is not null || !loginStartup.IsOn &&
             (defaultAgent.IsOn || DefaultAgentActive) ? Visibility.Visible : Visibility.Collapsed;
         restoreDefaultAgent.IsEnabled = !changingIntegration;
         updatingSettings = false;

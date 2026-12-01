@@ -4,6 +4,7 @@
   "Startup.Later": "Later",
   "Startup.ElevationRequired": "Requires administrator approval.",
   "Startup.RetryChange": "Retry pending change",
+  "Startup.LocalSelectionCleared": "opssh now uses its dedicated pipe. The separately installed Windows OpenSSH service is stopped.",
   "Startup.DefaultNotStarted": "Could not verify the OpenSSH service or the opssh service helper. The change has not started.",
   "Startup.ToastUnavailable": "Windows could not display the 1Password authorization notification.",
   "Startup.DefaultRequiresLogin": "Enable startup at Windows sign-in before setting opssh as the default SSH agent.",

@@ -103,6 +103,9 @@ internal static class DefaultAgentChecks
             Require(await agent.SetAsync(false, SelectPipe, token) == "Startup.DefaultRecovery" &&
                 agent.Read() is { Enabled: true, Pending.To: false } && !alias, "lost helper retains recovery intent");
             agent = new DefaultAgent(service, path, helper);
+            helper.Run = (_, _, _) => throw new IOException("Fixture helper exited before connecting.");
+            Require(await agent.SetAsync(false, SelectPipe, token) == "Startup.DefaultRecovery" &&
+                agent.Read()?.Pending?.Nonce == oldNonce, "a helper that exits before connecting cannot retire the earlier receipt");
             helper.Run = (_, _, _) => throw new Win32Exception(1223);
             Require(await agent.SetAsync(false, SelectPipe, token) == "Startup.DefaultRecovery" &&
                 agent.Read()?.Pending?.Nonce == oldNonce, "canceling a recovery prompt preserves the existing transaction");
@@ -143,6 +146,19 @@ internal static class DefaultAgentChecks
             service.State = new(false, 0, false, false);
             Require(await agent.SetAsync(false, SelectPipe, token) is null && !alias && count == helper.Invocations,
                 "no-service enable and restore do not elevate");
+            Require(await agent.SetAsync(true, SelectPipe, token) is null, "select the local pipe before OpenSSH installation");
+            service.State = new(true, 2, false, true);
+            alias = false; // the first tray quit, then the newly installed inbox service took the pipe
+            Require(!await agent.CanResumeAsync(agent.Read()!, true, token) &&
+                await agent.SetAsync(false, SelectPipe, token) is null && !alias && helper.Invocations == count &&
+                agent.Read() is { Enabled: false, Pending: null }, "clear a local-only preference when OpenSSH already serves the default");
+            service.State = new(false, 0, false, false);
+            Require(await agent.SetAsync(true, SelectPipe, token) is null, "select the local pipe before manual service installation");
+            service.State = new(true, 3, false, false);
+            alias = false;
+            stages.Clear();
+            Require(await agent.SetAsync(false, SelectPipe, token, stages.Add) is null && helper.Invocations == count &&
+                stages.Contains(DefaultAgentStage.LocalSelectionCleared), "removing a stale choice preserves a separately installed, stopped service");
             service.State = new(true, 2, false, false);
             Require(await agent.SetAsync(true, SelectPipe, token) == "Startup.OpenSshStopped", "automatic stopped service");
             service.State = new(true, 3, false, true);
@@ -151,6 +167,46 @@ internal static class DefaultAgentChecks
             var nonce = Guid.NewGuid().ToString("N");
             void Write(DefaultAgent.Journal journal) =>
                 File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(journal, Protocol.Json));
+            Write(new(2, false, Pending: new(nonce, false, true, false, true)));
+            service.Claim = AgentClaim.Pending;
+            service.Match = true;
+            helper.Run = async (_, message, ct) =>
+            {
+                Require(helper.Action == AgentServiceAction.AbortEnable && helper.Nonce == nonce &&
+                    await message("ready", ct) && await message("rollback", ct) &&
+                    await message("undo-pipe-off", ct) && await message("undo-save", ct),
+                    "without startup registration only the pending takeover is compensated");
+                return "restored";
+            };
+            Require(await agent.SetAsync(false, SelectPipe, token) is null && !alias &&
+                agent.Read() is { Enabled: false, Pending: null }, "a startup conflict leaves the restore operation available");
+            count = helper.Invocations;
+            service.Match = false;
+            Write(new(2, false, Pending: new(nonce, false, true, false, true)));
+            service.Claim = AgentClaim.Other;
+            Require(await agent.SetAsync(false, SelectPipe, token) is null && helper.Invocations == count &&
+                agent.Read() is { Enabled: false, Pending: null }, "settle an interrupted compensation after the next owner took the pipe");
+            Write(new(2, true, Machine: true));
+            service.Claim = AgentClaim.Owned;
+            service.Drift = true;
+            service.State = new(true, 3, false, false);
+            Require(await agent.SetAsync(false, SelectPipe, token) == "Startup.DefaultRecovery" &&
+                helper.Invocations == count, "release refuses an unexpected change to an existing service");
+            service.State = new(false, 0, false, false);
+            helper.Run = async (enable, message, ct) =>
+            {
+                Require(!enable && await message("ready", ct) && await message("pipe-off", ct), "release removed OpenSSH");
+                await message("absent", ct);
+                Require(await message("save", ct) && await message("confirm", ct) && await message("done", ct), "release receipt after removal");
+                return "done";
+            };
+            Require(await agent.SetAsync(false, SelectPipe, token) is null && !alias &&
+                agent.Read() is { Enabled: false, Machine: false, Pending: null } && helper.Invocations == count + 1,
+                "the owner can release its claim after the optional OpenSSH feature was removed");
+            count = helper.Invocations;
+            service.Claim = AgentClaim.None;
+            service.Drift = false;
+            service.State = new(true, 3, false, true);
             Write(new(2, false, Pending: new(nonce, false, true, false, false)));
             Require(await agent.SetAsync(true, SelectPipe, token) == "Startup.DefaultRecovery" && !alias,
                 "interrupted local-only intent is inspected again after the service appears");
@@ -162,6 +218,10 @@ internal static class DefaultAgentChecks
                 && helper.Invocations == count, "a previously confirmed release can settle after the machine changes owners");
             service.Claim = AgentClaim.None;
 
+            File.WriteAllText(path, """{"version":1,"enabled":true}""");
+            service.State = new(true, 3, false, false);
+            Require(await agent.CanResumeAsync(agent.Read()!, true, token),
+                "a settled legacy claim with a stopped manual OpenSSH service can resume");
             File.WriteAllText(path, """{"version":1,"enabled":true,"before":{"exists":true,"start":2,"running":true}}""");
             Require(agent.Read() is { LegacyInterrupted: true } && await agent.SetAsync(false, SelectPipe, token) == "Startup.DefaultRecovery" &&
                 count == helper.Invocations, "legacy user-writable SCM snapshots cannot drive machine changes");
@@ -207,7 +267,7 @@ internal static class DefaultAgentChecks
         var recorded = new List<string>();
         var writer = new StringWriter { NewLine = "\n" };
         using var input = new StringReader("ready\r\nstop\ndisable\npipe-on\nsave\nconfirm\ndone\n");
-        var result = await ServiceTransaction.ExchangeAsync(input, writer, true, (message, _) =>
+        var result = await ServiceTransaction.ExchangeAsync(input, writer, AgentServiceAction.Enable, (message, _) =>
         {
             recorded.Add(message);
             return Task.FromResult(true);
@@ -219,7 +279,7 @@ internal static class DefaultAgentChecks
         using var cancelInput = new StringReader("ready\nstop\npipe-on\nrollback\nundo-pipe-off\nundo-save\ncanceled\n");
         var cancelOutput = new StringWriter { NewLine = "\n" };
         var restored = new List<string>();
-        var canceled = await ServiceTransaction.ExchangeAsync(cancelInput, cancelOutput, true, (message, cleanup) =>
+        var canceled = await ServiceTransaction.ExchangeAsync(cancelInput, cancelOutput, AgentServiceAction.Enable, (message, cleanup) =>
         {
             if (message == "stop") closedWindow.Cancel();
             if (message.StartsWith("undo-", StringComparison.Ordinal))
@@ -238,7 +298,7 @@ internal static class DefaultAgentChecks
         {
             try
             {
-                await ServiceTransaction.ExchangeAsync(new StringReader(stream), TextWriter.Null, true,
+                await ServiceTransaction.ExchangeAsync(new StringReader(stream), TextWriter.Null, AgentServiceAction.Enable,
                     (_, _) => Task.FromResult(true), token);
                 throw new InvalidOperationException("Malformed helper traffic accepted.");
             }
@@ -256,23 +316,26 @@ internal static class DefaultAgentChecks
     {
         internal OpenSshState State { get; set; } = new(true, 2, true, true);
         internal AgentClaim Claim { get; set; }
+        internal bool Match { get; set; }
         internal bool Drift { get; set; }
         public bool Exists() => State.Exists;
         public Task<AgentEnvironment> InspectAsync(string? nonce, CancellationToken cancellation) => Task.FromResult(
-            new AgentEnvironment(State, State.Running ? "inbox" : "none", Claim, false, Claim == AgentClaim.Owned, Drift));
+            new AgentEnvironment(State, State.Running ? "inbox" : "none", Claim, Match, Claim == AgentClaim.Owned, Drift));
     }
 
     private sealed class Helper : IServiceTransaction
     {
         internal int Invocations { get; private set; }
         internal string Nonce { get; private set; } = "";
+        internal AgentServiceAction Action { get; private set; }
         internal Func<bool, Func<string, CancellationToken, Task<bool>>, CancellationToken, Task<string>> Run { get; set; } = null!;
-        public Task<string> RunAsync(string nonce, bool enable, Func<string, CancellationToken, Task<bool>> message,
+        public Task<string> RunAsync(string nonce, AgentServiceAction action, Func<string, CancellationToken, Task<bool>> message,
             CancellationToken token)
         {
             Invocations++;
             Nonce = nonce;
-            return Run(enable, message, token);
+            Action = action;
+            return Run(action == AgentServiceAction.Enable, message, token);
         }
     }
 }

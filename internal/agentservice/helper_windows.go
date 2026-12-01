@@ -221,7 +221,7 @@ func RunHelper(args []string) bool {
 	start, stop := context.WithTimeout(ctx, 15*time.Second)
 	action, err := peer.receive(start)
 	stop()
-	if err != nil || action != enable && action != restore || ctx.Err() != nil || !live(tray.h) {
+	if err != nil || action != enable && action != restore && action != abortEnable || ctx.Err() != nil || !live(tray.h) {
 		return false
 	}
 	result := runMachine(ctx, tray.owner, nonce, action, false, tray, peer)
