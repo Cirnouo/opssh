@@ -1,6 +1,6 @@
 # Windows visual references
 
-## Proposals for review
+## Approved Windows acceptance baselines
 
 - [Install and uninstall wizard](opssh-wix-elevation-preview.html) retains the accepted WiX layout and revises the timing of consent. Compare the language, license, scope, directory and Browse, confirmation, consent, progress and result states. Use the simulator outside the installer window to vary Windows display language, token, agent ownership, failure and rollback. Uninstall enters at confirmation in the Windows display language and preserves user data.
 - [Stacked cards workspace](opssh-stacked-workspace-preview.html) applies the selected layout to the complete dashboard. Compare the 1240 × 700 DIP regular window and the 1000 × 560 DIP minimum. Capture the Application filter before and after typing, with checked choices both inside and outside the search results, and the Time header in both directions. Activity starts newest first and alternates direction on each Time click. Typing narrows the list of choices, and the checked applications determine which activity rows match.
@@ -13,7 +13,12 @@ In the proposal, Install or Remove opens the simulated Windows consent prompt im
 
 For workspace captures, use the Review controls to select a scenario, theme, language and window size. Use the visualization runtime to supply the icons. Compare the simulated application window at its selected DIP size and crop the review controls. Capture both the expanded pane and the title-bar pane overlay. The browser represents Mica and the title bar using the proposal's colors and geometry. The native comparison supplies the real backdrop and system caption.
 
-The installer appearance and Stacked cards layout were selected from the preceding proposals. The revised consent flow and workspace interactions are pending review under the [Windows design workflow](../policies/repository-governance.md#windows-design-workflow).
+The complete Stacked cards workspace and MSI installation and removal wizards were approved on 2026-12-01 under the [Windows design workflow](../policies/repository-governance.md#windows-design-workflow). Match native screenshots to these exact UTF-8 files.
+
+| Reference | SHA-256 |
+| --- | --- |
+| `opssh-stacked-workspace-preview.html` | `CCF63A1D262CCA5EFD5E9BD9460523889F9F141EE692E0A2D7562CCB55E3F9C5` |
+| `opssh-wix-elevation-preview.html` | `6001D2EE70D8A73A23C6771D2B2C1173FBE6BD04F57E71F716DBC20812A21323` |
 
 ## Archived dashboard references
 

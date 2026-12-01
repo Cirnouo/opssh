@@ -19,6 +19,6 @@ Ordinary verification is offline. Use generated in-memory keys, controlled clock
 | Creating a branch or worktree, opening or merging a PR, or changing CI or rules | [Repository governance](docs/policies/repository-governance.md) and the [PR template](.github/PULL_REQUEST_TEMPLATE.md) for PRs. |
 | Preparing a stable tag or publishing a Windows release | [Stable release policy](docs/policies/releases.md). |
 
-Use `gpt-6.1-sol` with ultra reasoning for decision and review subagents. Do not use `gpt-6-astra`. Before pushing, a `gpt-6-luna` high subagent runs and follows local checks and reports their outcomes. A `gpt-6-luna` medium subagent follows PR CI and CI for the exact integrated `main` commit. Fast-forward local `main` after CI and retain the managed worktree that is the current chat checkout.
+Use `gpt-6.2-astra` with max reasoning for decision and review subagents. Do not use `gpt-6-astra`. Before pushing, a `gpt-6-luna` high subagent runs and follows local checks and reports their outcomes. A `gpt-6-luna` medium subagent follows PR CI and CI for the exact integrated `main` commit. Fast-forward local `main` after CI and retain the managed worktree that is the current chat checkout.
 
 For human setup, see [CONTRIBUTING.md](CONTRIBUTING.md).
