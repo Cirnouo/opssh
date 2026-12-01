@@ -88,11 +88,20 @@ func (r *record) valid() bool {
 		return !r.Confirmed && (p == nil || p.Phase == claimed && p.Confirmed && p.binding == r.binding &&
 			p.Request != r.Request && p.Prior == nil && p.valid())
 	case claimed, released:
+		p := r.Prior
+		keepsRemoval := r.sealedRemoval() && r.PipeBefore == noPipe && p.Phase == claimed &&
+			p.Confirmed && p.binding == r.binding && p.Request != r.Request && p.Prior == nil && p.valid()
 		return (r.Phase == claimed) == (r.Action == enable) && r.Current == r.target() &&
-			r.Next == nil && r.Prior == nil && !r.PipeRequested
+			r.Next == nil && (p == nil || keepsRemoval) && !r.PipeRequested
 	default:
 		return false
 	}
+}
+
+// Windows Installer can still ask for compensation if the checked commit reply
+// is lost. The confirmed release grants no ownership to the uninstalled tray.
+func (r *record) sealedRemoval() bool {
+	return r != nil && r.Phase == released && r.Removal && r.Confirmed && r.Prior != nil
 }
 
 func (r *record) target() snapshot {
