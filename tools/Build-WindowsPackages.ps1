@@ -106,7 +106,7 @@ if (!$sourceFiles.ContainsKey($wixSource) -or (Get-Item -LiteralPath $sourceFile
     throw 'The legal payload is missing the WiX corresponding source archive.'
 }
 foreach ($name in @(
-    'opssh-core.exe', 'opssh-tray.exe', 'opssh-tray.dll', 'opssh-tray.pri',
+    'opssh-core.exe', 'opssh-agent-helper.exe', 'opssh-tray.exe', 'opssh-tray.dll', 'opssh-tray.pri',
     'opssh-tray.deps.json', 'opssh-tray.runtimeconfig.json', 'Microsoft.UI.Xaml.dll', 'coreclr.dll', 'hostfxr.dll'
 )) {
     if (!$sourceFiles.ContainsKey($name) -or (Get-Item -LiteralPath $sourceFiles[$name]).Length -eq 0) {

@@ -49,7 +49,7 @@ The command affects the current PowerShell process and processes it starts. To r
 $env:SSH_AUTH_SOCK = $previousSshAuthSock
 ```
 
-With **Start at Windows sign-in** enabled, turn on **Use as the system default SSH agent** in **Settings → SSH integration**. The PowerShell card disappears when the default pipe is active. The dialog shows the steps as they run. Windows may ask for administrator approval to stop and disable the running automatic Windows OpenSSH agent. Quitting opssh leaves the default selection in place and releases the pipe. To restore the Windows service, turn off the switch and choose **Restore OpenSSH**. Turning off sign-in startup also asks to restore OpenSSH when needed.
+With **Start at Windows sign-in** enabled, turn on **Use as the system default SSH agent** in **Settings → SSH integration**. The PowerShell card disappears when the default pipe is active. The dialog shows the steps as they run. A Windows shield marks a change that needs administrator approval. Confirm it once for all service steps, including recovery if a step fails. You can enter another administrator’s credentials while keeping the tray and SSH session in your own account. If a change is interrupted, choose **Retry pending change**. Quitting opssh leaves the default selection in place and releases the pipe. To restore the Windows service, turn off the switch and choose **Restore OpenSSH**. Turning off sign-in startup also asks to restore OpenSSH when needed.
 
 In **Settings → Startup**, **Wait for 1Password to start** shows a Windows notification when 1Password is ready. Open it, select an account, and choose **Continue in 1Password** to request authorization. Selecting your current account keeps its scope, keys, approvals, and activity.
 

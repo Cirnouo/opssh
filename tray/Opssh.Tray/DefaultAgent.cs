@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Security;
 using System.Text.Json;
 
 namespace Opssh.Tray;
@@ -13,26 +14,21 @@ internal enum DefaultAgentStage
     ConfiguringOpenSsh,
     StartingOpenSsh,
     OpenSshAbsent,
+    LocalSelectionCleared,
     Saving,
     RollingBack,
     RollingBackAfterFailure
 }
 
-// Only the user-initiated switch can change SCM. Relaunch acquires the pipe
-// again and leaves any interrupted SCM transaction available for recovery.
-internal sealed class DefaultAgent(IOpenSshService service, string path, TimeSpan? serviceTimeout = null)
+internal sealed class DefaultAgent(IOpenSshService service, string path, IServiceTransaction authorization)
 {
-    internal sealed record Snapshot(bool Exists, int Start, bool Delayed, bool Running)
-    {
-        internal bool Valid => !Exists || Start is 2 or 3 or 4;
-        internal static Snapshot From(OpenSshState state) => new(state.Exists, state.Start, state.Delayed, state.Running);
-    }
-
-    internal sealed record Journal(int Version, bool Enabled, Snapshot? Before = null, bool MutatingService = false);
-    private Task? pendingMutation;
+    internal sealed record Intent(string Nonce, bool From, bool To, bool FromMachine, bool Machine, bool VerifiedTerminal = false);
+    internal sealed record Journal(int Version, bool Enabled, bool Machine = false, Intent? Pending = null,
+        bool Legacy = false, bool LegacyInterrupted = false);
 
     internal static DefaultAgent ForCurrentUser() => new(new OpenSshService(),
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "opssh", "system-agent.json"));
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "opssh", "system-agent.json"),
+        new ServiceTransaction());
 
     internal Journal? Read()
     {
@@ -41,190 +37,272 @@ internal sealed class DefaultAgent(IOpenSshService service, string path, TimeSpa
             using var input = File.OpenRead(path);
             if (input.Length is < 1 or > 4096)
                 return null;
-            var journal = JsonSerializer.Deserialize<Journal>(input, Protocol.Json);
-            return journal is { Version: 1 } && journal.Before is not { Valid: false } &&
-                (!journal.MutatingService || journal.Before is not null) ? journal : null;
-        }
-        catch (FileNotFoundException) { return new(1, false); }
-        catch (DirectoryNotFoundException) { return new(1, false); }
-        catch (Exception ex) when (IsFailure(ex) || ex is JsonException) { return null; }
-    }
-
-    internal async Task<string?> SetAsync(bool enabled, Func<bool, CancellationToken, Task<bool>> alias,
-        CancellationToken cancellationToken, Action<DefaultAgentStage>? report = null)
-    {
-        report?.Invoke(DefaultAgentStage.Checking);
-        var previous = Read();
-        if (previous is null)
-            return "Error.ConfigurationWrite";
-
-        try
-        {
-            if (previous.MutatingService)
+            using var document = JsonDocument.Parse(input);
+            var root = document.RootElement;
+            var version = root.GetProperty("version").GetInt32();
+            if (version == 1)
             {
-                if (pendingMutation is not { IsCompleted: true } mutation)
-                    return "Startup.DefaultRecovery";
-                try { await mutation; }
-                catch (OpenSshService.ServiceChangePending) { return "Startup.DefaultRecovery"; }
-                catch (Exception ex) when (IsFailure(ex)) { }
-                previous = previous with { MutatingService = false };
-                if (!TrySaveRecovery(previous))
-                    return "Startup.DefaultRecovery";
-                pendingMutation = null;
+                // v1 service snapshots lived in user-writable storage. They can
+                // indicate that recovery is needed but cannot authorize SCM changes.
+                var interrupted = root.TryGetProperty("before", out var before) && before.ValueKind != JsonValueKind.Null ||
+                    root.TryGetProperty("mutatingService", out var mutating) && mutating.GetBoolean();
+                return new Journal(2, root.GetProperty("enabled").GetBoolean(), Legacy: true, LegacyInterrupted: interrupted);
             }
-            if (previous.Before is not null)
-            {
-                report?.Invoke(DefaultAgentStage.RollingBack);
-                if (!await RestoreAsync(previous, alias))
-                    return "Startup.DefaultRecovery";
-                previous = previous with { Before = null };
-                if (!TrySaveRecovery(previous))
-                    return "Startup.DefaultRecovery";
-            }
-            cancellationToken.ThrowIfCancellationRequested();
-            if (enabled == previous.Enabled)
-            {
-                report?.Invoke(enabled ? DefaultAgentStage.ReservingPipe : DefaultAgentStage.ReleasingPipe);
-                return await alias(enabled, cancellationToken) ? null : "Error.PipeUnavailable";
-            }
-            var current = service.Read();
-            var before = Snapshot.From(current);
-            if (!before.Valid)
-                return "Startup.DefaultRecovery";
-            if (enabled && current is { Automatic: true, Running: false })
-                return "Startup.OpenSshStopped";
-            if (enabled && !service.PipeAvailable(current is { Automatic: true, Running: true } ? current.Pid : 0))
-                return "Error.PipeUnavailable";
-
-            // Persist the compensating action before any external state is touched.
-            var transaction = previous with { Before = before };
-            Save(transaction);
-            try
-            {
-                if (enabled)
-                {
-                    if (current is { Automatic: true, Running: true })
-                    {
-                        report?.Invoke(DefaultAgentStage.StoppingOpenSsh);
-                        await ChangeServiceAsync(transaction, () => service.ChangeRunningAsync(false));
-                        report?.Invoke(DefaultAgentStage.DisablingOpenSsh);
-                        await ChangeServiceAsync(transaction, () => service.ChangeStartupAsync(4, delayed: false));
-                        if (service.Read() is not { Running: false, Start: 4 })
-                            throw new IOException("OpenSSH did not stop and disable.");
-                    }
-                    else if (!before.Exists)
-                        report?.Invoke(DefaultAgentStage.OpenSshAbsent);
-                    report?.Invoke(DefaultAgentStage.ReservingPipe);
-                    if (!await alias(true, cancellationToken))
-                        throw new IOException("The default pipe could not be reserved.");
-                }
-                else
-                {
-                    report?.Invoke(DefaultAgentStage.ReleasingPipe);
-                    if (!await alias(false, cancellationToken))
-                        throw new IOException("The default pipe could not be released.");
-                    if (before.Exists)
-                        await RestoreServiceAsync(transaction, new Snapshot(true, 2, false, true), report);
-                    else
-                        report?.Invoke(DefaultAgentStage.OpenSshAbsent);
-                }
-                report?.Invoke(DefaultAgentStage.Saving);
-                Save(new Journal(1, enabled));
+            if (version != 2 || !root.TryGetProperty("enabled", out _))
                 return null;
-            }
-            catch (OpenSshService.ServiceChangePending)
-            {
-                // Do not race a still-running elevated operation with rollback.
-                return "Startup.DefaultRecovery";
-            }
-            catch (Exception ex) when (IsFailure(ex))
-            {
-                report?.Invoke(DefaultAgentStage.RollingBackAfterFailure);
-                if (!await RestoreAsync(transaction, alias))
-                    return "Startup.DefaultRecovery";
-                if (!TrySaveRecovery(previous))
-                    return "Startup.DefaultRecovery";
-                return ex is Win32Exception { NativeErrorCode: 1223 } or OperationCanceledException
-                    ? "Error.Canceled" : "Startup.DefaultChangeFailed";
-            }
+            var state = root.Deserialize<Journal>(Protocol.Json);
+            if (state?.Pending is { } intent && (!Guid.TryParseExact(intent.Nonce, "N", out var id) ||
+                id.ToString("N") != intent.Nonce || intent.From == intent.To || state.Legacy || state.LegacyInterrupted ||
+                intent.VerifiedTerminal && (!intent.Machine || state.Enabled != intent.To)))
+                return null;
+            return state;
         }
-        catch (Exception ex) when (IsFailure(ex))
+        catch (FileNotFoundException) { return new(2, false); }
+        catch (DirectoryNotFoundException) { return new(2, false); }
+        catch (Exception ex) when (IsFailure(ex) || ex is JsonException or KeyNotFoundException or FormatException)
         {
-            return ex is OperationCanceledException ? "Error.Canceled" : "Startup.DefaultChangeFailed";
+            return null;
         }
     }
 
-    private async Task ChangeServiceAsync(Journal transaction, Func<Task> change)
+    internal bool RequiresElevation(bool enable)
     {
-        // A killed tray cannot determine whether the elevated command completed.
-        // Keep the marker until the command and any accepted SCM transition settle.
-        Save(transaction with { MutatingService = true });
-        var mutation = change();
-        pendingMutation = mutation;
-        try { await mutation.WaitAsync(serviceTimeout ?? TimeSpan.FromSeconds(30)); }
-        catch (TimeoutException) { throw new OpenSshService.ServiceChangePending(); }
-        catch (OpenSshService.ServiceChangePending) { throw; }
-        catch (Exception ex) when (IsFailure(ex))
-        {
-            FinishServiceChange(transaction);
-            throw;
-        }
-        FinishServiceChange(transaction);
-    }
-
-    private void FinishServiceChange(Journal transaction)
-    {
-        try { Save(transaction); }
-        catch (Exception ex) when (IsFailure(ex)) { throw new OpenSshService.ServiceChangePending(); }
-        pendingMutation = null;
-    }
-
-    private async Task<bool> RestoreAsync(Journal transaction, Func<bool, CancellationToken, Task<bool>> alias)
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        if (ServiceTransaction.IsElevated())
+            return false;
         try
         {
-            if (!transaction.Enabled && !await alias(false, timeout.Token))
-                return false;
-            await RestoreServiceAsync(transaction, transaction.Before!);
-            return !transaction.Enabled || await alias(true, timeout.Token);
+            var state = Read();
+            return state is not null && (state.Pending?.Machine == true ||
+                state.Enabled != enable && (state.Machine || service.Exists()));
+        }
+        catch (Exception ex) when (IsFailure(ex)) { return true; }
+    }
+
+    internal async Task<bool> CanResumeAsync(Journal state, bool hasStartup, CancellationToken cancellation)
+    {
+        if (!hasStartup || !state.Enabled || state.Pending is not null || state.LegacyInterrupted)
+            return false;
+        try
+        {
+            return CanAcquireSavedPipe(state, await service.InspectAsync(null, cancellation));
         }
         catch (Exception ex) when (IsFailure(ex)) { return false; }
     }
 
-    private async Task RestoreServiceAsync(Journal transaction, Snapshot expected, Action<DefaultAgentStage>? report = null)
+    private static bool Unclaimed(AgentEnvironment observed) =>
+        observed.Claim == AgentClaim.None || observed is { Claim: AgentClaim.Released, Confirmed: true };
+
+    private static bool CanAcquireSavedPipe(Journal state, AgentEnvironment observed)
     {
-        var current = service.Read();
-        if (current.Exists != expected.Exists)
-            throw new IOException("The OpenSSH service changed during the transition.");
-        if (!expected.Exists)
-            return;
-        if (current.Running && !expected.Running)
-            await ChangeServiceAsync(transaction, () => service.ChangeRunningAsync(false));
-        if (current.Start != expected.Start || current.Delayed != expected.Delayed)
-        {
-            report?.Invoke(DefaultAgentStage.ConfiguringOpenSsh);
-            await ChangeServiceAsync(transaction, () => service.ChangeStartupAsync(expected.Start, expected.Delayed));
-        }
-        if (!current.Running && expected.Running)
-        {
-            report?.Invoke(DefaultAgentStage.StartingOpenSsh);
-            await ChangeServiceAsync(transaction, () => service.ChangeRunningAsync(true));
-        }
-        if (Snapshot.From(service.Read()) != expected)
-            throw new IOException("The OpenSSH service did not reach the requested state.");
+        if (observed.Pipe is not ("none" or "self") || observed.Drift)
+            return false;
+        if (state.Machine)
+            return observed is { Claim: AgentClaim.Owned, Confirmed: true };
+        return Unclaimed(observed) && (!observed.Service.Exists || state.Legacy && observed.Service is { Start: 3 or 4, Running: false });
     }
 
-    private bool TrySaveRecovery(Journal journal)
+    internal async Task<string?> SetAsync(bool enabled, Func<bool, CancellationToken, Task<bool>> alias,
+        CancellationToken cancellation, Action<DefaultAgentStage>? report = null)
     {
+        report?.Invoke(DefaultAgentStage.Checking);
+        var before = Read();
+        if (before is null)
+            return "Error.ConfigurationWrite";
+        bool abortEnable = !enabled && before.Pending is { From: false, To: true };
+        if (before.LegacyInterrupted || before.Pending is { } outstanding && outstanding.To != enabled && !abortEnable)
+            return "Startup.DefaultRecovery";
+
+        Intent? pending = before.Pending;
+        var prepared = pending is not null;
         try
         {
-            Save(journal);
-            return true;
+            cancellation.ThrowIfCancellationRequested();
+            var observed = await service.InspectAsync(pending?.Nonce, cancellation);
+            if (abortEnable)
+            {
+                // Another installation can take ownership only after our receipt
+                // has been retired. A lost final reply then needs local cleanup.
+                if (!Unclaimed(observed) && observed.Claim != AgentClaim.Other)
+                {
+                    if (!pending!.Machine || !observed.Match || observed.Claim is not (AgentClaim.Owned or AgentClaim.Pending))
+                        return "Startup.DefaultRecovery";
+                    var result = await authorization.RunAsync(pending.Nonce, AgentServiceAction.AbortEnable,
+                        (step, token) => step switch
+                        {
+                            "ready" or "undo-save" => Task.FromResult(true),
+                            "rollback" => ReportRollback(),
+                            "undo-pipe-off" => alias(false, token),
+                            "undo-pipe-on" => alias(true, token),
+                            _ => Task.FromResult(false)
+                        }, cancellation);
+                    if (result != "restored") return "Startup.DefaultRecovery";
+                }
+                if (!await alias(false, cancellation)) return "Error.PipeUnavailable";
+                Save(new(2, false));
+                return null;
+            }
+            Task<bool> ReportRollback()
+            {
+                report?.Invoke(DefaultAgentStage.RollingBack);
+                return Task.FromResult(true);
+            }
+            if (pending is { VerifiedTerminal: true, To: false } completed &&
+                !(observed is { Claim: AgentClaim.Released, Match: true, Confirmed: false }))
+            {
+                // A different owner may acquire only after the previous release is durable.
+                // This finalizes just our saved preference and never changes a service or pipe.
+                if (observed.Match && observed.Claim != AgentClaim.Released)
+                    return "Startup.DefaultRecovery";
+                Save(new(2, completed.To));
+                return null;
+            }
+            if (observed.Claim == AgentClaim.Other)
+                return "Error.PipeUnavailable";
+            if (observed.Claim == AgentClaim.Pending && (pending is null || !observed.Match) ||
+                observed is { Claim: AgentClaim.Released, Confirmed: false } && !observed.Match)
+                return "Startup.DefaultRecovery";
+            if (pending is null)
+            {
+                // Removing the optional OpenSSH feature leaves our confirmed receipt
+                // and pipe to release. The helper verifies them again before release.
+                bool releasingRemovedService = !enabled && before is { Enabled: true, Machine: true } &&
+                    observed is { Claim: AgentClaim.Owned, Confirmed: true, Service.Exists: false, Pipe: "self" or "none" };
+                if (observed.Drift && !releasingRemovedService || observed is { Claim: AgentClaim.Owned, Confirmed: false })
+                    return "Startup.DefaultRecovery";
+                if (enabled == before.Enabled)
+                {
+                    if (enabled && !CanAcquireSavedPipe(before, observed))
+                        return "Startup.DefaultRecovery";
+                    report?.Invoke(enabled ? DefaultAgentStage.ReservingPipe : DefaultAgentStage.ReleasingPipe);
+                    return await alias(enabled, cancellation) ? null : "Error.PipeUnavailable";
+                }
+                var current = observed.Service;
+                if (!enabled && !before.Machine && Unclaimed(observed) && current.Exists &&
+                    (observed is { Pipe: "inbox", Service: { Automatic: true, Running: true } } ||
+                     observed is { Pipe: "none", Service.Running: false }))
+                {
+                    // A separately installed service is already serving or holds its own
+                    // stopped configuration. This inactive local preference owns neither.
+                    report?.Invoke(DefaultAgentStage.ReleasingPipe);
+                    if (!await alias(false, cancellation))
+                        return "Error.PipeUnavailable";
+                    if (!current.Running) report?.Invoke(DefaultAgentStage.LocalSelectionCleared);
+                    report?.Invoke(DefaultAgentStage.Saving);
+                    try { Save(new(2, false)); return null; }
+                    catch (Exception ex) when (IsFailure(ex)) { return "Error.ConfigurationWrite"; }
+                }
+                if (enabled && current is { Automatic: true, Running: false })
+                    return "Startup.OpenSshStopped";
+                if (enabled && observed.Pipe != "none" && !(observed.Pipe == "inbox" && current is { Automatic: true, Running: true }))
+                    return "Error.PipeUnavailable";
+                pending = new Intent(Guid.NewGuid().ToString("N"), before.Enabled, enabled, before.Machine,
+                    current.Exists || before.Machine || !Unclaimed(observed));
+            }
+            var intent = pending;
+            var original = new Journal(2, intent.From, intent.FromMachine);
+            var target = new Journal(2, intent.To, intent.Machine && intent.To);
+
+            bool Store(Journal state)
+            {
+                try { Save(state); return true; }
+                catch (Exception ex) when (IsFailure(ex)) { return false; }
+            }
+
+            if (!intent.Machine)
+            {
+                if (!Unclaimed(observed) || observed.Service.Exists || observed.Drift || observed.Pipe is "other" or "inbox")
+                    return "Startup.DefaultRecovery";
+                // Local-only interrupted writes can be undone without privileged input.
+                if (!Store(original with { Pending = intent }))
+                    return "Error.ConfigurationWrite";
+                prepared = true;
+                try
+                {
+                    if (enabled) report?.Invoke(DefaultAgentStage.OpenSshAbsent);
+                    report?.Invoke(enabled ? DefaultAgentStage.ReservingPipe : DefaultAgentStage.ReleasingPipe);
+                    if (!await alias(enabled, cancellation))
+                        throw new IOException("The default pipe did not change.");
+                    if (!enabled) report?.Invoke(DefaultAgentStage.OpenSshAbsent);
+                    report?.Invoke(DefaultAgentStage.Saving);
+                    if (Store(target))
+                        return null;
+                }
+                catch (Exception ex) when (IsFailure(ex)) { }
+                report?.Invoke(DefaultAgentStage.RollingBackAfterFailure);
+                using var rollback = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                return await alias(intent.From, rollback.Token) && Store(original)
+                    ? cancellation.IsCancellationRequested ? "Error.Canceled" : "Startup.DefaultChangeFailed"
+                    : "Startup.DefaultRecovery";
+            }
+
+            var saved = before.Pending is not null && before.Enabled == intent.To;
+            var outcome = await authorization.RunAsync(intent.Nonce,
+                enabled ? AgentServiceAction.Enable : AgentServiceAction.Restore, HandleAsync, cancellation);
+            if (outcome == "done")
+                return null;
+            if (outcome == "pending")
+                return "Startup.DefaultRecovery";
+            if (before.Pending is not null && outcome is "busy" or "occupied" or "canceled" or "stopped-auto")
+                return "Startup.DefaultRecovery";
+            if (prepared && !Store(original))
+                return "Startup.DefaultRecovery";
+            return outcome switch
+            {
+                "busy" => "Error.Busy",
+                "occupied" => "Error.PipeUnavailable",
+                "stopped-auto" => "Startup.OpenSshStopped",
+                "canceled" => "Error.Canceled",
+                "write-failed" => "Error.ConfigurationWrite",
+                _ => "Startup.DefaultChangeFailed"
+            };
+
+            async Task<bool> HandleAsync(string step, CancellationToken token)
+            {
+                switch (step)
+                {
+                    case "ready":
+                        if (prepared) return true;
+                        prepared = Store(original with { Pending = intent });
+                        return prepared;
+                    case "pipe-on": case "pipe-off":
+                        var on = step == "pipe-on";
+                        report?.Invoke(on ? DefaultAgentStage.ReservingPipe : DefaultAgentStage.ReleasingPipe);
+                        return await alias(on, token);
+                    case "undo-pipe-on": case "undo-pipe-off":
+                        return await alias(step == "undo-pipe-on", token);
+                    case "save":
+                        report?.Invoke(DefaultAgentStage.Saving);
+                        saved = Store(target with { Pending = intent });
+                        return saved;
+                    case "undo-save":
+                        saved = false;
+                        return Store(original with { Pending = intent });
+                    case "confirm":
+                        return saved && Store(target with { Pending = intent with { VerifiedTerminal = true } });
+                    case "done":
+                        return saved && Store(target);
+                    default:
+                        var stage = step switch
+                        {
+                            "stop" => DefaultAgentStage.StoppingOpenSsh,
+                            "disable" => DefaultAgentStage.DisablingOpenSsh,
+                            "automatic" => DefaultAgentStage.ConfiguringOpenSsh,
+                            "start" => DefaultAgentStage.StartingOpenSsh,
+                            "absent" => DefaultAgentStage.OpenSshAbsent,
+                            "rollback" => DefaultAgentStage.RollingBackAfterFailure,
+                            _ => throw new InvalidDataException("Unexpected service progress.")
+                        };
+                        report?.Invoke(stage);
+                        return true;
+                }
+            }
         }
         catch (Exception ex) when (IsFailure(ex))
         {
-            return false;
+            if (prepared)
+                return "Startup.DefaultRecovery";
+            return ex is OperationCanceledException or Win32Exception { NativeErrorCode: 1223 }
+                ? "Error.Canceled" : "Startup.DefaultNotStarted";
         }
     }
 
@@ -251,6 +329,7 @@ internal sealed class DefaultAgent(IOpenSshService service, string path, TimeSpa
         }
     }
 
-    private static bool IsFailure(Exception ex) => ex is IOException or UnauthorizedAccessException or
-        Win32Exception or OperationCanceledException or InvalidOperationException;
+    private static bool IsFailure(Exception ex) => ex is IOException or InvalidDataException or
+        UnauthorizedAccessException or SecurityException or Win32Exception or OperationCanceledException or
+        TimeoutException or InvalidOperationException or System.Text.DecoderFallbackException;
 }

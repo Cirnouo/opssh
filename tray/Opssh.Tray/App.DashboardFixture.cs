@@ -197,7 +197,8 @@ public sealed partial class App
                     () => Task.FromResult<DiagnosticLogState?>(new(hasDiagnosticSamples
                         ? [new("opssh.log", 384 * 1024), new("opssh.1.log", 1024 * 1024)] : [])),
                     () => Task.FromResult(scenario != "key-log-open-failure"),
-                    () => { hasDiagnosticSamples = false; return Task.FromResult(true); }));
+                    () => { hasDiagnosticSamples = false; return Task.FromResult(true); }),
+                _ => defaultOutcome is not ("default-agent-elevated" or "default-agent-service-absent"));
             var next = new DashboardWindow(SendAsync, (command, body) => SendAsync(command, body, false),
                 () => Task.CompletedTask, preferences, ApplyAppearance, CheckUpdatesAsync,
                 enabled => { preferences = preferences with { AutoCheckUpdates = enabled }; return true; }, actions);

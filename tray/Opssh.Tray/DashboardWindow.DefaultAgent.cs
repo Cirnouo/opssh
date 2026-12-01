@@ -42,12 +42,18 @@ public sealed partial class DashboardWindow
             CloseButtonText = Strings.Get("Dashboard.Cancel"),
             DefaultButton = ContentDialogButton.Close
         };
+        if (!confirmed && actions.RequiresServiceElevation?.Invoke(enable) == true)
+        {
+            dialog.PrimaryButtonStyle = StyleFor("DashboardElevationButtonStyle");
+            AutomationProperties.SetHelpText(dialog, Strings.Get("Startup.ElevationRequired"));
+        }
         dialog.Resources["ContentDialogSeparatorThickness"] = new Thickness(0);
         var token = windowLifetime.Token;
         var change = Task.CompletedTask;
         var running = false;
         var succeeded = false;
         var serviceAbsent = false;
+        var localSelectionCleared = false;
         DefaultAgentStage? lastStage = null;
         AgentStep? lastStep = null;
 
@@ -109,7 +115,8 @@ public sealed partial class DashboardWindow
             if (key == "Startup.DefaultChangeFailed" && lastStage != DefaultAgentStage.RollingBackAfterFailure)
                 key = "Dashboard.DefaultChangeFailed";
             summary.Message = Strings.Get(key ?? (enable ? "Dashboard.DefaultEnabled" :
-                serviceAbsent ? "Dashboard.DefaultRestoredWithoutService" : "Dashboard.DefaultRestored"));
+                serviceAbsent ? "Dashboard.DefaultRestoredWithoutService" :
+                localSelectionCleared ? "Startup.LocalSelectionCleared" : "Dashboard.DefaultRestored"));
             summary.IsOpen = true;
             dialog.CloseButtonText = Strings.Get("Dashboard.DefaultClose");
             dialog.DefaultButton = ContentDialogButton.Close;
@@ -119,6 +126,11 @@ public sealed partial class DashboardWindow
         {
             if (closed)
                 return;
+            if (stage == DefaultAgentStage.LocalSelectionCleared)
+            {
+                localSelectionCleared = true;
+                return;
+            }
             if (lastStep is not null)
             {
                 SetAgentStepState(lastStep, stage == DefaultAgentStage.RollingBackAfterFailure

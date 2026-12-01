@@ -18,6 +18,7 @@ public sealed partial class DashboardWindow
     private ToggleSwitch waitForPassword = null!;
     private ToggleSwitch defaultAgent = null!;
     private HyperlinkButton restoreDefaultAgent = null!;
+    private ElevationShieldIcon defaultAgentShield = null!;
     private TextBlock loginStartupDescription = null!;
     private FrameworkElement powerShellCard = null!;
     private TextBlock shellCommand = null!;
@@ -81,8 +82,11 @@ public sealed partial class DashboardWindow
             Padding = new Thickness(0),
             Visibility = Visibility.Collapsed
         };
-        restoreDefaultAgent.Click += async (_, _) => await ChangeDefaultAgentAsync(false);
-        var agentActions = new StackPanel { Spacing = 4, Children = { defaultAgent, restoreDefaultAgent } };
+        restoreDefaultAgent.Click += async (_, _) => await ChangeDefaultAgentAsync(loginStartup.IsOn && actions.GetPendingAgentTarget?.Invoke() == true);
+        defaultAgentShield = new ElevationShieldIcon();
+        var agentToggle = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6,
+            Children = { defaultAgentShield, defaultAgent } };
+        var agentActions = new StackPanel { Spacing = 4, Children = { agentToggle, restoreDefaultAgent } };
         shellCommand = Mono("—");
         shellCommand.IsTextSelectionEnabled = true;
         AutomationProperties.SetName(shellCommand, Strings.Get("Settings.CommandAutomationName"));
@@ -149,7 +153,13 @@ public sealed partial class DashboardWindow
         };
         loginStartupDescription.Text = startupStatus;
         defaultAgent.IsOn = actions.GetDefaultAgent();
-        restoreDefaultAgent.Visibility = startup is (LoginStartupStatus.Conflict or LoginStartupStatus.Unavailable) &&
+        var pending = actions.GetPendingAgentTarget?.Invoke();
+        var needsConsent = actions.RequiresServiceElevation?.Invoke(pending ?? !defaultAgent.IsOn) == true;
+        defaultAgentShield.Visibility = needsConsent ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetHelpText(defaultAgent, needsConsent ? Strings.Get("Startup.ElevationRequired") : "");
+        restoreDefaultAgent.Content = Strings.Get(pending is null || pending == true && !loginStartup.IsOn
+            ? "Dashboard.DisableDefaultAction" : "Startup.RetryChange");
+        restoreDefaultAgent.Visibility = pending is not null || !loginStartup.IsOn &&
             (defaultAgent.IsOn || DefaultAgentActive) ? Visibility.Visible : Visibility.Collapsed;
         restoreDefaultAgent.IsEnabled = !changingIntegration;
         updatingSettings = false;

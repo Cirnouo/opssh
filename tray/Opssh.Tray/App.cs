@@ -157,7 +157,8 @@ public sealed partial class App : Application
                 () => CheckForUpdatesAsync(atStartup: false), SetAutoCheckUpdates,
                 new DashboardActions(OnePasswordAccounts.ListAsync, SwitchAccountAsync, RequestDashboardAsync,
                     LoginStartup.Read, SetLoginStartup, SetWaitForPassword, () => defaultAgentDesired, SetDefaultAgentAsync,
-                    () => defaultAgentActive, RequestDiscoveryControlAsync, CreateDiagnosticActions()));
+                    () => defaultAgentActive, RequestDiscoveryControlAsync, CreateDiagnosticActions(),
+                    defaultAgent.RequiresElevation, () => defaultAgent.Read()?.Pending?.To));
             settings.Closed += SettingsClosed;
             settings.ShowReleaseCheck(releaseCheck);
             settings.ShowMessage(message is null ? "" : Strings.Get(message));

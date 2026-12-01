@@ -11,6 +11,12 @@ if (args is ["--go-interop"])
     return;
 }
 
+if (args is ["--verify-service-helper", var release])
+{
+    DefaultAgentChecks.CheckRelease(release);
+    return;
+}
+
 if (args is ["--production-version", var version])
 {
     await GoInterop.CheckProductionAsync(version);

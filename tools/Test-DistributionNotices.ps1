@@ -63,11 +63,16 @@ try {
         $priorEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
         [Environment]::SetEnvironmentVariable($name, $buildEnvironment[$name])
     }
-    $selected = @(go list -mod=readonly -deps -f '{{if .Module}}{{.Module.Path}}{{end}}' ./cmd/opssh-core |
-        Where-Object { $_ -and $_ -ne 'opssh' } | Sort-Object -Unique)
-    if ($LASTEXITCODE -ne 0 -or !$selected.Count) { throw 'Could not identify production Go dependencies.' }
-    $versions = @(go list -m -f '{{.Path}}|{{.Version}}' @selected)
-    if ($LASTEXITCODE -ne 0 -or $versions.Count -ne $selected.Count) { throw 'Could not resolve production Go versions.' }
+    $expectedByBinary = @{}
+    foreach ($binary in 'opssh-core','opssh-agent-helper') {
+        $selected = @(go list -mod=readonly -deps -f '{{if .Module}}{{.Module.Path}}{{end}}' "./cmd/$binary" |
+            Where-Object { $_ -and $_ -ne 'opssh' } | Sort-Object -Unique)
+        if ($LASTEXITCODE -ne 0) { throw "Could not identify production dependencies for $binary." }
+        $components = @(if ($selected.Count) { go list -m -f '{{.Path}}|{{.Version}}' @selected })
+        if ($LASTEXITCODE -ne 0 -or $components.Count -ne $selected.Count) { throw "Could not resolve production versions for $binary." }
+        $expectedByBinary[$binary] = $components
+    }
+    $versions = @($expectedByBinary.Values | ForEach-Object { $_ } | Sort-Object -Unique)
     foreach ($line in $versions) {
         $name, $version = $line -split '\|', 2
         if ($goExpected[$name] -cne $version) { throw "Missing notice for the production Go dependency $name $version." }
@@ -96,20 +101,22 @@ try {
         throw 'The Go standard library or its notice inventory changed.'
     }
     if ($ReleaseDirectory) {
-        $core = Get-Item -LiteralPath (Join-Path $ReleaseDirectory 'opssh-core.exe')
-        $builtJson = @(go version -m -json $core.FullName)
-        if ($LASTEXITCODE -ne 0) { throw 'Could not read the built core dependency inventory.' }
-        $built = ($builtJson -join "`n") | ConvertFrom-Json
-        $settings = @{}
-        foreach ($entry in $built.Settings) { $settings[$entry.Key] = $entry.Value }
-        $builtVersions = @($built.Deps | ForEach-Object {
-            if ($_.Replace) { throw 'The built core uses a replacement dependency.' }
-            "$($_.Path)|$($_.Version)"
-        })
-        if ($built.GoVersion -cne $goVersion -or $built.Path -cne 'opssh/cmd/opssh-core' -or
-            $settings.GOOS -cne 'windows' -or $settings.GOARCH -cne 'amd64' -or $settings.CGO_ENABLED -cne '0' -or
-            (Compare-Object $versions $builtVersions -CaseSensitive)) {
-            throw 'The built core dependency inventory differs from the Windows source graph.'
+        foreach ($binary in $expectedByBinary.Keys) {
+            $image = Get-Item -LiteralPath (Join-Path $ReleaseDirectory "$binary.exe")
+            $builtJson = @(go version -m -json $image.FullName)
+            if ($LASTEXITCODE -ne 0) { throw "Could not inspect the built $binary." }
+            $built = ($builtJson -join "`n") | ConvertFrom-Json
+            $settings = @{}
+            foreach ($entry in $built.Settings) { $settings[$entry.Key] = $entry.Value }
+            $builtVersions = @(foreach ($dep in $built.Deps) {
+                if ($dep.Replace) { throw "The built $binary uses a replacement dependency." }
+                "$($dep.Path)|$($dep.Version)"
+            })
+            if ($built.GoVersion -cne $goVersion -or $built.Path -cne "opssh/cmd/$binary" -or
+                $settings.GOOS -cne 'windows' -or $settings.GOARCH -cne 'amd64' -or $settings.CGO_ENABLED -cne '0' -or
+                (Compare-Object $expectedByBinary[$binary] $builtVersions -CaseSensitive)) {
+                throw "The built $binary dependency inventory differs from its Windows source graph."
+            }
         }
     }
 } finally {
