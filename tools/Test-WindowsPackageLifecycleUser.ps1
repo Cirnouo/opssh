@@ -202,8 +202,19 @@ function Get-ProtectedState {
 function Assert-ProtectedState {
     $script:checkpoint = 'shared Programs directory'
     if (!(Test-Path -LiteralPath $sharedPrograms -PathType Container) -or
-        @(Get-ChildItem -LiteralPath $sharedPrograms -Force | Where-Object { $_.FullName -ine $installDirectory }).Count) {
+        @(Get-ChildItem -LiteralPath $sharedPrograms -Force |
+            Where-Object { $_.FullName -ine $installDirectory -and $_.FullName -ine $commonFilesDirectory }).Count) {
         throw 'Installer changed the shared Programs directory outside the application directory.'
+    }
+    $script:checkpoint = 'shared Common Files canary'
+    $commonFiles = Get-Item -LiteralPath $commonFilesDirectory -Force
+    if (!$commonFiles.PSIsContainer -or ($commonFiles.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Installer changed the user Common Files directory.'
+    }
+    $entries = @(Get-ChildItem -LiteralPath $commonFilesDirectory -Force)
+    if ($entries.Count -ne 1 -or $entries[0].FullName -ine $commonFilesCanary -or $entries[0].PSIsContainer -or
+        ($entries[0].Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Get-Digest $commonFilesCanary) -cne $commonFilesHash) {
+        throw 'Installer changed files in the user Common Files directory.'
     }
     $script:checkpoint = 'settings and system state'
     if ((Get-Digest $sentinel) -cne $sentinelHash -or (Get-ProtectedState) -cne $protectedState) {
@@ -368,6 +379,13 @@ try {
     if (@(Get-ChildItem -LiteralPath $sharedPrograms -Force).Count) {
         throw 'Lifecycle verification requires an empty preexisting Programs directory.'
     }
+    # Dual-scope MSI initializes the per-user CommonFiles64Folder at Programs\Common.
+    # Give that known folder private fixture data to verify the installer leaves it alone.
+    $commonFilesDirectory = Join-Path $sharedPrograms 'Common'
+    [void][IO.Directory]::CreateDirectory($commonFilesDirectory)
+    $commonFilesCanary = Join-Path $commonFilesDirectory 'opssh-common-files-verification.txt'
+    [IO.File]::WriteAllText($commonFilesCanary, 'opssh Common Files verification sentinel')
+    $commonFilesHash = Get-Digest $commonFilesCanary
     [void][IO.Directory]::CreateDirectory($settings)
     $sentinel = Join-Path $settings 'installer-verification.txt'
     [IO.File]::WriteAllText($sentinel, 'opssh installer verification sentinel')
