@@ -4,7 +4,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Xml.Linq;
 
@@ -25,7 +24,7 @@ namespace Opssh.Installation
             return service;
         }
 
-        private static bool Missing(COMException e)
+        private static bool Missing(Exception e)
         {
             return e.HResult == unchecked((int)0x80070002) || e.HResult == unchecked((int)0x80070003);
         }
@@ -73,9 +72,8 @@ namespace Opssh.Installation
             dynamic scheduler = Connect();
             dynamic root = scheduler.GetFolder("\\");
             try { root.CreateFolder(FolderName, FolderSecurity); return true; }
-            catch (COMException e)
+            catch (Exception e) when (e.HResult == unchecked((int)0x800700B7))
             {
-                if (e.HResult != unchecked((int)0x800700B7)) throw;
                 // Root names can predate this installation. Reuse only the expected protected folder.
                 dynamic existing = scheduler.GetFolder("\\" + FolderName);
                 var acl = new System.Security.AccessControl.RawSecurityDescriptor((string)existing.GetSecurityDescriptor(5));
@@ -98,7 +96,7 @@ namespace Opssh.Installation
                 dynamic folder = scheduler.GetFolder("\\" + FolderName);
                 dynamic task = null;
                 try { task = folder.GetTask(sid); }
-                catch (COMException e) { if (!Missing(e)) throw; }
+                catch (Exception e) when (Missing(e)) { }
                 if (task != null && !OwnsTask((string)task.Xml, sid, launcher)) return 2;
                 if (!enabled.HasValue) return task == null || !((bool)task.Enabled) ? 0 : 1;
                 if (!enabled.Value)
@@ -121,7 +119,7 @@ namespace Opssh.Installation
             dynamic scheduler = Connect();
             dynamic folder;
             try { folder = scheduler.GetFolder("\\" + FolderName); }
-            catch (COMException e) { if (Missing(e)) return new string[0]; throw; }
+            catch (Exception e) when (Missing(e)) { return new string[0]; }
             dynamic tasks = folder.GetTasks(1);
             var owned = new List<string> { "folder" };
             int count = (int)tasks.Count;
@@ -163,7 +161,7 @@ namespace Opssh.Installation
                 string sid = parts[0];
                 dynamic task = null;
                 try { task = folder.GetTask(sid); }
-                catch (COMException e) { if (!Missing(e)) throw; }
+                catch (Exception e) when (Missing(e)) { }
                 if (task == null)
                 {
                     string security = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;" + sid + ")";
