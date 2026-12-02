@@ -25,14 +25,20 @@ $destination = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) ('opssh-
 $taskFolder = '\opssh-51789fe4-b851-4225-8e02-b09e6e2c4696'
 $api = New-Object -ComObject WindowsInstaller.Installer
 
-function Invoke-FixtureMsi([string[]]$Arguments) {
+function Invoke-FixtureMsi([string[]]$Arguments, [string]$CommandLine) {
     $start = [Diagnostics.ProcessStartInfo]::new($systemMsi)
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
-    foreach ($arg in $Arguments) { $start.ArgumentList.Add($arg) }
+    if ($CommandLine) { $start.Arguments = $CommandLine }
+    else { foreach ($arg in $Arguments) { $start.ArgumentList.Add($arg) } }
     $process = [Diagnostics.Process]::Start($start)
     try {
-        if (!$process.WaitForExit(180000) -or $process.ExitCode -ne 0) { throw 'The machine MSI did not complete successfully.' }
+        if (!$process.WaitForExit(180000)) {
+            $process.Kill($true)
+            if (!$process.WaitForExit(10000)) { throw 'The owned machine MSI process did not exit.' }
+            throw 'The machine MSI exceeded its deadline.'
+        }
+        if ($process.ExitCode -ne 0) { throw 'The machine MSI did not complete successfully.' }
     } finally { $process.Dispose() }
 }
 
@@ -99,7 +105,9 @@ try {
     if (Test-StartupFolder) { throw 'The package task folder already exists.' }
 
     try {
-        Invoke-FixtureMsi @('/i', $Msi, '/qn', '/norestart', 'ALLUSERS=1', 'MSIINSTALLPERUSER=', "OPSSHINSTALLDIR=$destination")
+        # The custom path is under Program Files. Quote the property value in the MSI command line.
+        $install = '/i "{0}" /qn /norestart ALLUSERS=1 MSIINSTALLPERUSER="" OPSSHINSTALLDIR="{1}"' -f $Msi, $destination
+        Invoke-FixtureMsi -CommandLine $install
         $locations = @(Get-MachineLocations)
         $visible = Get-ItemProperty -LiteralPath "HKLM:\$entry"
         $hidden = Get-ItemProperty -LiteralPath $native -ErrorAction SilentlyContinue

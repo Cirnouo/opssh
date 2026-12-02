@@ -66,9 +66,15 @@ function Invoke-Setup($Package, [string]$Operation, [string]$Expected, [string]$
     $arguments += @('/l*v', $log)
     if ($Directory) {
         if ($Operation -cne 'install') { throw 'A destination applies only to installation.' }
-        $arguments += "OPSSHINSTALLDIR=$Directory"
+        # Windows Installer parses the raw property assignment with quotes around its value.
+        $start = [Diagnostics.ProcessStartInfo]::new($msiexec)
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $start.Arguments = '/i "{0}" /qn /norestart /l*v "{1}" OPSSHINSTALLDIR="{2}"' -f $Package.Msi, $log, $Directory
+        $process = [Diagnostics.Process]::Start($start)
+    } else {
+        $process = Start-OwnedProcess $msiexec $arguments
     }
-    $process = Start-OwnedProcess $msiexec $arguments
     try {
         if (!$process.WaitForExit(180000)) { throw 'Installer exceeded its deadline.' }
         $code = $process.ExitCode
