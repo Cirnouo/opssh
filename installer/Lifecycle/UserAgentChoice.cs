@@ -19,7 +19,7 @@ namespace Opssh.Installation
         [DllImport("kernel32.dll")]
         private static extern bool CloseHandle(IntPtr handle);
 
-        private static void AsOriginalUser(string sid, Action<string> action)
+        private static bool AsOriginalUser(string sid, bool removing, Action<string> action)
         {
             using (var current = WindowsIdentity.GetCurrent())
             {
@@ -32,30 +32,39 @@ namespace Opssh.Installation
                         int size;
                         if (!GetTokenInformation(current.Token, 19, out linked, IntPtr.Size, out size))
                         {
-                            // A fully elevated account without a linked token has no filtered
-                            // profile context. Its old lifetime is retired by MSI registration.
-                            if (Marshal.GetLastWin32Error() == 1312) return;
-                            throw new Win32Exception();
+                            int error = Marshal.GetLastWin32Error();
+                            if (error == 1312) return false;
+                            throw new Win32Exception(error);
                         }
                     }
                     using (var limited = linked == IntPtr.Zero ? null : new WindowsIdentity(linked))
-                    using (var impersonation = limited == null ? null : limited.Impersonate())
                     {
                         var user = limited ?? current;
                         if (user.User == null || user.User.Value != sid ||
                             new WindowsPrincipal(user).IsInRole(WindowsBuiltInRole.Administrator))
                             throw new UnauthorizedAccessException();
-                        var local = new Guid("F1B32785-6FBA-4FCF-9D55-7B8E7F157091");
-                        IntPtr result;
-                        Marshal.ThrowExceptionForHR(SHGetKnownFolderPath(ref local, 0, user.Token, out result));
-                        try
+                        // Windows can return a linked token that identifies the user without authorizing profile access.
+                        if (user.ImpersonationLevel == TokenImpersonationLevel.Identification ||
+                            user.ImpersonationLevel == TokenImpersonationLevel.Anonymous)
                         {
-                            string folder = Path.Combine(Marshal.PtrToStringUni(result), "opssh");
-                            if (!Directory.Exists(folder)) return;
-                            if ((File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0) throw new IOException();
-                            action(folder);
+                            if (removing) return false;
+                            throw new UnauthorizedAccessException();
                         }
-                        finally { Marshal.FreeCoTaskMem(result); }
+                        using (var impersonation = limited == null ? null : limited.Impersonate())
+                        {
+                            var local = new Guid("F1B32785-6FBA-4FCF-9D55-7B8E7F157091");
+                            IntPtr result;
+                            Marshal.ThrowExceptionForHR(SHGetKnownFolderPath(ref local, 0, user.Token, out result));
+                            try
+                            {
+                                string folder = Path.Combine(Marshal.PtrToStringUni(result), "opssh");
+                                if (!Directory.Exists(folder)) return false;
+                                if ((File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0) throw new IOException();
+                                action(folder);
+                                return true;
+                            }
+                            finally { Marshal.FreeCoTaskMem(result); }
+                        }
                     }
                 }
                 finally { if (linked != IntPtr.Zero) CloseHandle(linked); }
@@ -86,12 +95,13 @@ namespace Opssh.Installation
             Guid id;
             if (!Guid.TryParseExact(instance, "N", out id) || id == Guid.Empty ||
                 id.ToString("N") != instance) throw new InvalidDataException();
-            AsOriginalUser(sid, delegate(string folder)
+            string proof = record.GetValue("AgentJournal") as string;
+            if (stage != "apply" && proof == null) return;
+            bool usedProfile = AsOriginalUser(sid, remove, delegate(string folder)
             {
                 string scoped = Path.Combine(folder, "system-agent-" + instance + ".json");
                 string from = remove ? scoped : Path.Combine(folder, "system-agent.json");
                 string to = remove ? Path.Combine(folder, ".agent-remove-" + nonce + ".tmp") : scoped;
-                string proof = record.GetValue("AgentJournal") as string;
                 if (stage == "apply" && proof == null)
                 {
                     proof = Digest(from);
@@ -125,6 +135,9 @@ namespace Opssh.Installation
                     File.Move(from, to);
                 }
             });
+            // Without a file move, removal can retire the choice through its installation ID.
+            // A recorded move must still be verified or recovered using the original profile.
+            if (!usedProfile && proof != null) throw new UnauthorizedAccessException();
         }
     }
 }
