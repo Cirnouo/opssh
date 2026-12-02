@@ -74,6 +74,7 @@ foreach ($file in Get-ChildItem -LiteralPath $ReleaseDirectory -Recurse -Force -
     if ($file.Name -ieq 'opssh-portable.exe') { throw 'Use a fresh Release directory without the retired launcher.' }
     if ($file.Extension -ieq '.pdb') { continue }
     $name = [IO.Path]::GetRelativePath($ReleaseDirectory, $file.FullName).Replace('\', '/')
+    if ($name -cne 'opssh.exe') { $name = "opssh-runtime/$name" }
     $expected.Add($name, $file.FullName)
 }
 foreach ($name in @('LICENSE', 'THIRD-PARTY-NOTICES.md')) {
@@ -104,10 +105,9 @@ try {
     $summary = $database.SummaryInformation(0)
     try {
         # PID_TEMPLATE identifies the platform, PID_PAGECOUNT the minimum engine version.
-        # Bit 3 of PID_WORDCOUNT denotes a non-elevated package.
         if ($summary.Property(7) -cne 'x64;1033' -or [int]$summary.Property(14) -ne 500 -or
-            ([int]$summary.Property(15) -band 8) -eq 0) {
-            throw 'Expected a per-user x64 MSI requiring Windows Installer 5.0.'
+            ([int]$summary.Property(15) -band 8) -ne 0) {
+            throw 'Expected a dual-purpose x64 MSI for Windows Installer 5.0.'
         }
     } finally {
         [void][Runtime.InteropServices.Marshal]::ReleaseComObject($summary)
@@ -117,114 +117,129 @@ try {
     foreach ($forbidden in @('Environment', 'ServiceInstall', 'ServiceControl', 'RemoveRegistry', 'DuplicateFile')) {
         if ($forbidden -in $tables) { throw "Unexpected MSI table $forbidden." }
     }
-    if ('Wix4CloseApplication' -notin $tables) { throw 'The MSI is missing the running opssh guard.' }
-    $guardTargets = @{ 'opssh-tray.exe' = 'OpsshTrayRunning'; 'opssh-core.exe' = 'OpsshCoreRunning';
-        'opssh-agent-helper.exe' = 'OpsshHelperRunning' }
-    foreach ($row in Get-MsiRows 'Wix4CloseApplication' 9) {
-        $values = $row.Values
-        if (!$guardTargets.ContainsKey($values[1]) -or $values[3] -or $values[4] -cne '0' -or
-            $values[6] -cne $guardTargets[$values[1]] -or $values[7]) {
-            throw 'Running process detection must never close, terminate, prompt or restart a process.'
-        }
-        $guardTargets.Remove($values[1])
+    foreach ($name in 'MsiEmbeddedUI','Dialog','Control','ControlEvent','InstallUISequence','InstallExecuteSequence') {
+        if ($name -cnotin $tables) { throw "Missing wizard table $name." }
     }
-    if ($guardTargets.Count) { throw 'The MSI must check the tray, core and active service helper.' }
     $properties = @{}
     foreach ($row in Get-MsiRows 'Property' 2) { $properties.Add($row.Values[0], $row.Values[1]) }
     if ($properties.ProductVersion -cne $Version -or $properties.UpgradeCode -cne '{51789FE4-B851-4225-8E02-B09E6E2C4696}' -or
-        $properties.ContainsKey('ALLUSERS') -or
-        $properties.ContainsKey('ARPSYSTEMCOMPONENT') -or $properties.MSIRESTARTMANAGERCONTROL -cne 'Disable' -or
-        $properties.REBOOT -cne 'ReallySuppress') {
-        throw 'Unexpected MSI version, installation scope, maintenance, or shutdown policy.'
-    }
-    $conditions = @(Get-MsiRows 'LaunchCondition' 2 | ForEach-Object { $_.Values[0] })
-    if ('NOT ALLUSERS' -cnotin $conditions -or 'NOT WIX_DOWNGRADE_DETECTED' -cnotin $conditions) {
-        throw 'Expected MSI launch conditions for user scope and downgrade refusal.'
+        $properties.ALLUSERS -cne '2' -or $properties.MSIINSTALLPERUSER -cne '1' -or $properties.OpsshScope -cne 'user' -or
+        $properties.OpsshStartup -cne '1' -or $properties.OpsshLaunch -or $properties.ARPNOMODIFY -cne '1' -or
+        $properties.ARPSYSTEMCOMPONENT -cne '1' -or $properties.ContainsKey('ARPNOREMOVE') -or
+        $properties.MSIRESTARTMANAGERCONTROL -cne 'DisableShutdown' -or $properties.REBOOT -cne 'ReallySuppress' -or
+        $properties.ErrorDialog -cne 'ErrorDlg') {
+        throw 'Unexpected package scope, version, Finish choices or Windows Restart Manager behavior.'
     }
     $actions = @{}
-    $actionConditions = @{}
     foreach ($row in Get-MsiRows 'InstallExecuteSequence' 3) {
         $actions.Add($row.Values[0], [int]$row.Values[2])
-        $actionConditions.Add($row.Values[0], $row.Values[1])
-    }
-    $uiActions = @{}
-    foreach ($row in Get-MsiRows 'InstallUISequence' 3) { $uiActions.Add($row.Values[0], $row.Values) }
-    $uiBinding = $uiActions.SetOpsshInstallDir
-    if (!$actions.ContainsKey('SetOpsshInstallDir') -or $actionConditions.SetOpsshInstallDir -or
-        $actions.SetOpsshInstallDir -le 0 -or $actions.SetOpsshInstallDir -ge $actions.CostInitialize -or
-        !$uiBinding -or $uiBinding[1] -or [int]$uiBinding[2] -le 0 -or
-        [int]$uiBinding[2] -ge [int]$uiActions.CostInitialize[2]) {
-        throw 'The per-user application directory must be set before costing in both MSI sequences.'
-    }
-    $finish = $uiActions.OpsshComplete
-    if (!$finish -or $finish[2] -cne '-1' -or $actions.ContainsKey('OpsshComplete') -or
-        $finish[1] -cne 'UILevel = 5 AND NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT MsiRunningElevated' -or
-        !$uiActions.FindRelatedProducts -or [int]$uiActions.FindRelatedProducts[2] -ge [int]$uiActions.ExecuteAction[2]) {
-        throw 'The options dialog must run only after a fresh, interactive, non-elevated installation.'
-    }
-    $optionsDialog = @(Get-MsiRows 'Dialog' 10 | Where-Object { $_.Values[0] -ceq 'OpsshComplete' })
-    if ($optionsDialog.Count -ne 1 -or $optionsDialog[0].Values[8] -cne 'Finish' -or
-        $optionsDialog[0].Values[9] -cne 'Skip') {
-        throw 'The MSI options dialog must let users apply or skip onboarding.'
-    }
-    $checkboxes = @{}
-    foreach ($row in Get-MsiRows 'CheckBox' 2) { $checkboxes.Add($row.Values[0], $row.Values[1]) }
-    $optionControls = @{ LoginStartup = 'OpsshLoginStartup'; DefaultAgent = 'OpsshDefaultAgent' }
-    foreach ($row in Get-MsiRows 'Control' 9 | Where-Object { $_.Values[0] -ceq 'OpsshComplete' -and $_.Values[2] -ceq 'CheckBox' }) {
-        $control = $row.Values[1]
-        $property = $row.Values[8]
-        if ($optionControls[$control] -cne $property -or $checkboxes[$property] -cne '1' -or $properties[$property] -cne '1') {
-            throw 'The MSI options must bind to checked-by-default private properties.'
+        if ($row.Values[0] -ceq 'InstallExecute' -and $row.Values[1]) {
+            throw 'A fresh installation must run the script before RemoveExistingProducts.'
         }
-        $optionControls.Remove($control)
     }
-    if ($optionControls.Count) { throw 'The MSI is missing a Finish dialog option.' }
-    $agentConditions = @(Get-MsiRows 'ControlCondition' 4 |
-        Where-Object { $_.Values[0] -ceq 'OpsshComplete' -and $_.Values[1] -ceq 'DefaultAgent' } |
-        ForEach-Object { $_.Values[2..3] -join ': ' })
-    if (Compare-Object @('Enable: OpsshLoginStartup = 1', 'Disable: NOT OpsshLoginStartup') $agentConditions -CaseSensitive) {
-        throw 'The default-agent option must depend on login startup.'
+    $sequence = 'OpsshInitializeDirectory','CostInitialize','CostFinalize','OpsshRequireDirectory','OpsshPlanLifecycle',
+        'InstallInitialize','OpsshBeginProgress','OpsshUndoUser','OpsshApplyUser','OpsshUndoMachine','OpsshApplyMachine',
+        'OpsshUndoOriginalUser','OpsshApplyOriginalUser','OpsshRetireNotifications','OpsshRetireLinkedNotifications','InstallExecute','RemoveExistingProducts','ProcessComponents',
+        'RemoveFiles','InstallFiles','OpsshCommitOriginalUser','OpsshCommitMachine','OpsshCommitUser',
+        'OpsshCleanupOriginalUser','OpsshCleanupMachine','OpsshCleanupUser','InstallFinalize'
+    $last = 0
+    foreach ($action in $sequence) {
+        if (!$actions.ContainsKey($action) -or $actions[$action] -le $last) { throw "Missing or out-of-order MSI action $action." }
+        $last = $actions[$action]
     }
-    if (!$actions.ContainsKey('Wix4CloseApplications_X64') -or !$actions.ContainsKey('OpsshInUse') -or
-        $actions.Wix4CloseApplications_X64 -ge $actions.OpsshInUse -or $actions.OpsshInUse -ge $actions.InstallValidate -or
-        $actionConditions.Wix4CloseApplications_X64 -or $actionConditions.OpsshInUse -cne 'OpsshTrayRunning OR OpsshCoreRunning OR OpsshHelperRunning' -or
-        $actions.ContainsKey('Wix4CloseApplicationsDeferred_X64') -or $actions.ContainsKey('Wix4CheckRebootRequired_X64')) {
-        throw 'The running opssh guard must execute before MSI validation and changes.'
+    foreach ($row in Get-MsiRows 'CustomAction' 4) {
+        $id = $row.Values[0]
+        if ($id -cmatch '^Opssh(Commit|Cleanup)(OriginalUser|Machine|User)$' -and
+            (([int]$row.Values[1] -band 0x40) -ne 0) -ne ($Matches[1] -ceq 'Cleanup')) {
+            throw "Only cleanup after a successful commit can ignore a failure: $id."
+        }
     }
-    $customActions = @{}
-    foreach ($row in Get-MsiRows 'CustomAction' 4) { $customActions.Add($row.Values[0], $row.Values) }
-    $binding = $customActions.SetOpsshInstallDir
-    if (!$binding -or $binding[1] -cne '51' -or $binding[2] -cne 'OpsshInstallDir' -or
-        $binding[3] -cne '[LocalAppDataFolder]Programs\opssh\') {
-        throw 'The MSI must bind its private application directory to LocalAppData\Programs\opssh.'
+    $ui = @{}
+    foreach ($row in Get-MsiRows 'InstallUISequence' 3) { $ui.Add($row.Values[0], $row.Values) }
+    if ($ui.OpsshLanguageDlg[1] -cne 'UILevel = 5 AND NOT Installed' -or
+        $ui.OpsshRemoveDlg[1] -cne 'UILevel = 5 AND Installed AND NOT REINSTALL' -or
+        [int]$ui.OpsshRemoveDlg[2] -ge [int]$ui.ExecuteAction[2] -or $ui.ExitDialog[2] -cne '-1') {
+        throw 'Unexpected install or uninstall entry point.'
     }
-    if ($customActions.OpsshInUse[1] -cne '19' -or $customActions.Wix4CloseApplications_X64[1] -cne '1' -or
-        $customActions.Wix4CloseApplications_X64[3] -cne 'WixCloseApplications') {
-        throw 'The running opssh guard must be immediate, checked, and able to abort.'
+    $dialogRows = @{}
+    foreach ($row in Get-MsiRows 'Dialog' 10) { $dialogRows.Add($row.Values[0], $row.Values) }
+    foreach ($id in 'OpsshLanguageDlg','LicenseAgreementDlg','InstallScopeDlg','InstallDirDlg','OpsshDirectoryErrorDlg','BrowseDlg','VerifyReadyDlg',
+        'OpsshRemoveDlg','OpsshRepairDlg','OpsshRestoreError','CancelDlg','ExitDialog','UserExit','FatalError','OpsshLogDlg','FilesInUse','ErrorDlg') {
+        if (!$dialogRows.ContainsKey($id)) { throw "Missing native dialog $id." }
     }
-    if (!$actions.ContainsKey('RemoveExistingProducts') -or
-        $actions.RemoveExistingProducts -le $actions.InstallInitialize -or
-        $actions.RemoveExistingProducts -ge $actions.ProcessComponents) {
-        throw 'The MSI must remove an older version within the installation transaction.'
+    if ($dialogRows.ExitDialog[7] -cne 'Finish' -or $dialogRows.OpsshRemoveDlg[7] -cne 'Cancel' -or
+        $dialogRows.OpsshRepairDlg[7] -cne 'Cancel' -or $dialogRows.ErrorDlg[7] -cne 'ErrorText' -or
+        $dialogRows.ContainsKey('MsiRMFilesInUse') -or ([int]$dialogRows.ErrorDlg[5] -band 0x10000) -eq 0) {
+        throw 'Unexpected completion focus, automatic shutdown dialog or missing native error dialog attribute.'
     }
+    $controls = @(Get-MsiRows 'Control' 9)
+    $fileLists = @($controls | Where-Object { $_.Values[0] -ceq 'FilesInUse' -and $_.Values[2] -ceq 'ListBox' })
+    if ($fileLists.Count -ne 1 -or $fileLists[0].Values[8] -cne 'FileInUseProcess') {
+        throw 'Native in-use files must have a bound process list.'
+    }
+    $dialogEvents = @(Get-MsiRows 'ControlEvent' 6)
+    if ($dialogEvents | Where-Object { $_.Values[2] -ceq 'NewDialog' -and $_.Values[3] -ceq $_.Values[0] }) {
+        throw 'A validation failure must stay on the current page without creating a second copy of its dialog.'
+    }
+    $rejectedDirectory = @($dialogEvents | Where-Object {
+        $_.Values[0] -ceq 'InstallDirDlg' -and $_.Values[1] -ceq 'Next' -and
+        $_.Values[2] -ceq 'SpawnDialog' -and $_.Values[3] -ceq 'OpsshDirectoryErrorDlg' -and
+        $_.Values[4] -ceq 'NOT OpsshValidDirectory'
+    })
+    $returnToDirectory = @($dialogEvents | Where-Object {
+        $_.Values[0] -ceq 'OpsshDirectoryErrorDlg' -and $_.Values[1] -ceq 'OK' -and
+        $_.Values[2] -ceq 'EndDialog' -and $_.Values[3] -ceq 'Return'
+    })
+    if ($rejectedDirectory.Count -ne 1 -or $returnToDirectory.Count -ne 1) {
+        throw 'A rejected destination must explain the problem and return to the editable directory page.'
+    }
+    $inUseEvents = @($dialogEvents | Where-Object { $_.Values[0] -ceq 'FilesInUse' } | ForEach-Object { $_.Values[2] + '/' + $_.Values[3] })
+    $errorResponses = @($dialogEvents | Where-Object { $_.Values[0] -ceq 'ErrorDlg' -and $_.Values[2] -ceq 'EndDialog' } |
+        ForEach-Object { $_.Values[3] })
+    if ((Compare-Object @('EndDialog/Retry','EndDialog/Exit') $inUseEvents -CaseSensitive) -or
+        (Compare-Object @('ErrorYes','ErrorNo','ErrorAbort','ErrorCancel','ErrorIgnore','ErrorOk','ErrorRetry') $errorResponses -CaseSensitive)) {
+        throw 'The native file-lock and error dialog responses do not match Windows Installer.'
+    }
+    foreach ($dialog in 'VerifyReadyDlg','OpsshRemoveDlg') {
+        foreach ($control in 'Apply','ApplyNoShield') {
+            $entry = @($controls | Where-Object { $_.Values[0] -ceq $dialog -and $_.Values[1] -ceq $control })
+            if ($entry.Count -ne 1 -or $entry[0].Values[2] -cne 'PushButton' -or
+                (([int]$entry[0].Values[7] -band 0x800000) -ne 0) -ne ($control -ceq 'Apply')) {
+                throw "Unexpected Windows Installer shield in $dialog / $control."
+            }
+        }
+    }
+    $choices = @($controls | Where-Object { $_.Values[0] -ceq 'ExitDialog' -and $_.Values[2] -ceq 'CheckBox' } |
+        ForEach-Object { $_.Values[8] })
+    if (Compare-Object @('OpsshStartup','OpsshLaunch') $choices -CaseSensitive) { throw 'Unexpected Finish page options.' }
     foreach ($row in Get-MsiRows 'Media' 4) {
         if (!$row.Values[3].StartsWith('#', [StringComparison]::Ordinal)) { throw 'MSI uses external cabinet media.' }
     }
 
     $directories = @{}
     foreach ($row in Get-MsiRows 'Directory' 3) { $directories.Add($row.Values[0], $row.Values) }
-    if (!$directories.ContainsKey('OpsshInstallDir') -or
-        $directories.OpsshInstallDir[1] -cne 'LocalAppDataFolder' -or $directories.OpsshInstallDir[2] -cne 'opssh') {
-        throw 'The MSI application directory must have no owned parent under LocalAppData.'
-    }
+    if (!$directories.ContainsKey('OPSSHINSTALLDIR') -or $directories.OPSSHINSTALLDIR[1] -cne 'ProgramFiles64Folder' -or
+        $directories.OPSSHINSTALLDIR[2] -cne 'opssh') { throw 'Unexpected default x64 Programs folder.' }
     $registry = @{}
+    $metadataNames = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $entryKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\opssh-51789fe4-b851-4225-8e02-b09e6e2c4696'
+    $entryValues = @{}
     foreach ($row in Get-MsiRows 'Registry' 6) {
         $values = $row.Values
-        if ($values[1] -cne '1' -or $values[2] -cne 'Software\opssh\Installer\Components') {
-            throw 'Unexpected MSI registry destination.'
+        if ($values[1] -cne '-1') { throw 'Registration must follow the actual installation scope.' }
+        if ($values[2] -ceq 'Software\opssh\Installer' -and $values[5] -ceq 'OpsshShortcut') {
+            if (!$metadataNames.Add($values[3])) { throw 'Duplicate installation metadata.' }
+            continue
         }
+        if ($values[2] -ceq $entryKey -and $values[5] -ceq 'OpsshInstalledApps') {
+            $entryValues.Add($values[3], $values[4])
+            if ($values[0] -ceq 'OpsshArpDisplayName') { $registry.Add($values[0], $values) }
+            continue
+        }
+        if ($values[2] -cne 'Software\opssh\Installer\Components') { throw 'Unexpected registry destination.' }
         $registry.Add($values[0], $values)
     }
+    if (!$metadataNames.SetEquals([string[]]@('InstallDirectory','Language','Instance'))) { throw 'Missing installation metadata.' }
     $components = @{}
     $componentGuids = [Collections.Generic.HashSet[Guid]]::new()
     foreach ($row in Get-MsiRows 'Component' 6) {
@@ -232,27 +247,21 @@ try {
         $keyPath = $registry[$values[5]]
         if (([int]$values[3] -band 260) -ne 260 -or !$keyPath -or $keyPath[5] -cne $values[0] -or
             !$componentGuids.Add([Guid]$values[1])) {
-            throw 'MSI components require unique identities and their own x64 HKCU key paths.'
+            throw 'MSI components require unique identities and their own scope-aware x64 key paths.'
         }
         $components.Add($values[0], $values[2])
     }
     if ($components.Count -ne $registry.Count) { throw 'Unexpected additional MSI registry values.' }
-    $shortcuts = @(Get-MsiRows 'Shortcut' 12)
-    if ($shortcuts.Count -ne 1 -or $shortcuts[0].Values[1] -cne 'ProgramMenuFolder' -or
-        $shortcuts[0].Values[2] -cne 'opssh' -or $shortcuts[0].Values[4] -cne '[OpsshInstallDir]opssh-tray.exe') {
-        throw 'Expected one Start menu shortcut to the installed tray.'
-    }
-
     $msiPaths = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $payloadDirectories = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    [void]$payloadDirectories.Add('OpsshInstallDir')
-    $trayFileId = $null
+    [void]$payloadDirectories.Add('OPSSHINSTALLDIR')
+    $launcherFileId = $null
     foreach ($row in Get-MsiRows 'File' 4) {
         $values = $row.Values
         $path = $values[2].Split('|')[-1]
         $id = $components[$values[1]]
         $visited = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-        while ($id -cne 'OpsshInstallDir') {
+        while ($id -cne 'OPSSHINSTALLDIR') {
             if (!$id -or !$directories.ContainsKey($id) -or !$visited.Add($id)) {
                 throw 'MSI payload file is outside the application directory.'
             }
@@ -264,36 +273,40 @@ try {
         if (!$msiPaths.Add($path) -or !$files.ContainsKey($path) -or [int64]$values[3] -ne $files[$path].size) {
             throw "Unexpected MSI payload row for $path."
         }
-        if ($path -ceq 'opssh-tray.exe') { $trayFileId = $values[0] }
+        if ($path -ceq 'opssh.exe') { $launcherFileId = $values[0] }
         Assert-File (Join-Path $msiFiles ('File/' + $values[0])) $files[$path]
     }
     if ($msiPaths.Count -ne $files.Count -or
         @(Get-ChildItem -LiteralPath (Join-Path $msiFiles 'File') -File -Force).Count -ne $files.Count) {
         throw 'MSI file count differs from the payload manifest.'
     }
-    $controlEvents = @(Get-MsiRows 'ControlEvent' 6)
-    $skipEvents = @($controlEvents | Where-Object { $_.Values[0] -ceq 'OpsshComplete' -and $_.Values[1] -ceq 'Skip' })
-    if ($skipEvents.Count -ne 1 -or ($skipEvents[0].Values[2..4] -join '|') -cne 'EndDialog|Return|1') {
-        throw 'Skipping the MSI options must close the dialog without launching the tray.'
+    $shortcuts = @(Get-MsiRows 'Shortcut' 12)
+    if (!$launcherFileId -or $shortcuts.Count -ne 1 -or $shortcuts[0].Values[1] -cne 'ProgramMenuFolder' -or
+        $shortcuts[0].Values[2] -cne 'opssh' -or $shortcuts[0].Values[4] -cne "[#$launcherFileId]") {
+        throw 'The Start menu must launch the same executable as the portable application.'
     }
-    $finishEvents = @($controlEvents | Where-Object {
-        $_.Values[2] -ceq 'MsiLaunchApp' -or ($_.Values[0] -ceq 'OpsshComplete' -and $_.Values[1] -ceq 'Finish')
-    } | Sort-Object { [int]$_.Values[5] })
-    $expectedEvents = @(
-        "MsiLaunchApp|[#$trayFileId] --install-login-default|NOT MsiRunningElevated AND OpsshLoginStartup = 1 AND OpsshDefaultAgent = 1",
-        "MsiLaunchApp|[#$trayFileId] --install-login|NOT MsiRunningElevated AND OpsshLoginStartup = 1 AND NOT OpsshDefaultAgent",
-        'EndDialog|Return|1'
-    )
-    if (!$trayFileId -or $finishEvents.Count -ne $expectedEvents.Count) {
-        throw 'The MSI Finish dialog must offer only the two installed tray launch paths and close.'
+    $expectedEntry = @{
+        DisplayName = '[ProductName]'; Publisher = '[Manufacturer]'; DisplayVersion = '[ProductVersion]'
+        DisplayIcon = ('"[#{0}]",0' -f $launcherFileId); InstallLocation = '[OPSSHINSTALLDIR]'
+        UninstallString = '"[System64Folder]msiexec.exe" /x [ProductCode] /qf'
+        QuietUninstallString = '"[System64Folder]msiexec.exe" /x [ProductCode] /qn /norestart'
+        NoModify = '#1'; NoRepair = '#1'
     }
-    for ($i = 0; $i -lt $expectedEvents.Count; $i++) {
-        $event = $finishEvents[$i].Values
-        if ($event[0] -cne 'OpsshComplete' -or $event[1] -cne 'Finish' -or [int]$event[5] -ne ($i + 1) -or
-            ($event[2..4] -join '|') -cne $expectedEvents[$i]) {
-            throw 'The MSI Finish button must dispatch fixed commands to the installed tray and always close.'
-        }
+    if ($entryValues.Count -ne $expectedEntry.Count -or !$directories.ContainsKey('System64Folder')) {
+        throw 'The scoped Installed apps entry has unexpected values or an unbound Windows system directory.'
     }
+    foreach ($name in $expectedEntry.Keys) {
+        if ($entryValues[$name] -cne $expectedEntry[$name]) { throw "Unexpected Installed apps value $name." }
+    }
+    $launchEvents = @($dialogEvents | Where-Object { $_.Values[2] -ceq 'MsiLaunchApp' })
+    $commands = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($event in $launchEvents) {
+        if ($event.Values[0] -cne 'ExitDialog' -or $event.Values[1] -cne 'Finish' -or
+            !$event.Values[4].StartsWith('OpsshFreshInstall AND ', [StringComparison]::Ordinal) -or
+            !$commands.Add($event.Values[3])) { throw 'Unexpected launch outside the fresh-install Finish action.' }
+    }
+    $expectedCommands = foreach ($startup in 0,1) { foreach ($launch in 0,1) { "[#$launcherFileId] --finish-setup $startup $launch" } }
+    if (!$commands.SetEquals([string[]]$expectedCommands)) { throw 'Finish must independently apply the two selected options.' }
 
     $createdDirectories = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($row in Get-MsiRows 'CreateFolder' 2) { [void]$createdDirectories.Add($row.Values[0]) }
@@ -311,4 +324,27 @@ try {
     [void][Runtime.InteropServices.Marshal]::ReleaseComObject($installer)
 }
 
-Write-Host 'Verified Windows x64 MSI scope, ICE38/ICE64, Finish dialog bindings, and curated payload bytes.'
+# An administrative image contains a deployment MSI in addition to the application.
+$image = [IO.Directory]::CreateDirectory((Join-Path $VerificationDirectory 'admin')).FullName
+$start = [Diagnostics.ProcessStartInfo]::new((Join-Path ([Environment]::SystemDirectory) 'msiexec.exe'))
+$start.UseShellExecute = $false
+$start.CreateNoWindow = $true
+foreach ($arg in '/a',$msi,'/qn','/norestart',"TARGETDIR=$image") { $start.ArgumentList.Add($arg) }
+$process = [Diagnostics.Process]::Start($start)
+try {
+    if (!$process.WaitForExit(180000) -or $process.ExitCode -ne 0) { throw 'Administrative extraction failed.' }
+} finally { $process.Dispose() }
+$launchers = @(Get-ChildItem -LiteralPath $image -Recurse -File -Filter 'opssh.exe')
+if ($launchers.Count -ne 1) { throw 'Expected one extracted launcher.' }
+$application = $launchers[0].DirectoryName
+if ($application -ieq $image -or @(Get-ChildItem -LiteralPath $image -File -Filter '*.msi').Count -ne 1) {
+    throw 'The administrative MSI and the application must have separate locations.'
+}
+$extracted = @(Get-ChildItem -LiteralPath $application -File -Recurse -Force)
+if ($extracted.Count -ne $files.Count) { throw 'Unexpected administrative application files.' }
+foreach ($file in $extracted) {
+    $relative = [IO.Path]::GetRelativePath($application, $file.FullName).Replace('\','/')
+    if (!$files.ContainsKey($relative)) { throw "Unexpected administrative image path $relative." }
+    Assert-File $file.FullName $files[$relative]
+}
+Write-Host 'Verified dual-scope MSI, native dialogs, transaction ordering, shortcut, cabinets and administrative image.'

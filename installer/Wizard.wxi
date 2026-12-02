@@ -1,0 +1,60 @@
+<Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Binary Id="OpsshWizardCA" SourceFile="$(var.InstallerUI)/WizardCA.dll" />
+  <Property Id="OPSSHLANGUAGE" Secure="yes" />
+  <Property Id="OpsshWizardSession" Hidden="yes" />
+  <Property Id="OpsshUserPath" Hidden="yes" />
+  <Property Id="OpsshMachinePath" Hidden="yes" />
+  <Property Id="TInstallScopeDlgPerUser" Hidden="yes" />
+  <Property Id="OpsshStartup" Value="1" />
+  <Property Id="OpsshScope" Value="user" />
+  <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+
+  <CustomAction Id="OpsshInitializeDirectory" BinaryRef="OpsshWizardCA" DllEntry="InitializeDirectory" />
+  <CustomAction Id="OpsshInitializeWizard" BinaryRef="OpsshWizardCA" DllEntry="InitializeWizard" />
+  <CustomAction Id="OpsshChooseLanguage" BinaryRef="OpsshWizardCA" DllEntry="ChooseLanguage" />
+  <CustomAction Id="OpsshChooseScope" BinaryRef="OpsshWizardCA" DllEntry="ChooseScope" />
+  <CustomAction Id="OpsshCheckDirectory" BinaryRef="OpsshWizardCA" DllEntry="CheckDirectory" />
+  <CustomAction Id="OpsshRequireDirectory" BinaryRef="OpsshWizardCA" DllEntry="RequireDirectory" />
+  <CustomAction Id="OpsshReadHistory" BinaryRef="OpsshWizardCA" DllEntry="ReadHistory" />
+  <CustomAction Id="OpsshPrepareProgress" BinaryRef="OpsshWizardCA" DllEntry="PrepareProgress" />
+  <CustomAction Id="OpsshBeginProgress" BinaryRef="OpsshWizardCA" DllEntry="BeginProgress" Execute="deferred" Impersonate="yes" />
+  <CustomAction Id="OpsshEndProgress" BinaryRef="OpsshWizardCA" DllEntry="EndProgress" Execute="deferred" Impersonate="yes" />
+  <CustomAction Id="OpsshRollbackProgress" BinaryRef="OpsshWizardCA" DllEntry="RollbackProgress" Execute="rollback" Impersonate="yes" Return="ignore" />
+  <SetProperty Id="ARPINSTALLLOCATION" Value="[OPSSHINSTALLDIR]" After="CostFinalize" Sequence="execute" />
+
+  <Binary Id="OpsshBanner" SourceFile="$(var.InstallerUI)/bannrbmp.bmp" />
+  <Binary Id="OpsshSide" SourceFile="$(var.InstallerUI)/dlgbmp.bmp" />
+  <Binary Id="OpsshUp" SourceFile="$(var.InstallerUI)/up.ico" />
+  <Binary Id="OpsshNewFolder" SourceFile="$(var.InstallerUI)/new.ico" />
+  <Binary Id="OpsshInfo" SourceFile="$(var.InstallerUI)/info.ico" />
+  <UI>
+    <EmbeddedUI Id="OpsshWizardUI" Name="WizardUI.dll" SourceFile="$(var.InstallerUI)/WizardUI.dll">
+      <EmbeddedUIResource Id="ViewExe" Name="ProgressView.exe" SourceFile="$(var.InstallerUI)/ProgressView.exe" />
+      <EmbeddedUIResource Id="ViewDatabase" Name="ViewData.msi" SourceFile="$(var.InstallerUI)/ViewData.msi" />
+    </EmbeddedUI>
+    <?include Fonts.wxi?>
+    <?include WizardDialogs.wxi?>
+    <?include ResultDialogs.wxi?>
+    <?include FileDialogs.wxi?>
+  </UI>
+  <InstallUISequence>
+    <Custom Action="OpsshInitializeDirectory" Before="CostInitialize" />
+    <Custom Action="OpsshInitializeWizard" After="CostFinalize" Condition="UILevel = 5" />
+    <Custom Action="OpsshInspectRemoval" After="OpsshInitializeWizard" Condition="UILevel = 5 AND Installed AND NOT REINSTALL" />
+    <Show Dialog="OpsshLanguageDlg" After="OpsshInspectRemoval" Condition="UILevel = 5 AND NOT Installed" />
+    <Show Dialog="OpsshRemoveDlg" After="OpsshLanguageDlg" Condition="UILevel = 5 AND Installed AND NOT REINSTALL" />
+    <Show Dialog="OpsshRepairDlg" After="OpsshRemoveDlg" Condition="UILevel = 5 AND Installed AND REINSTALL" />
+    <Custom Action="OpsshReadHistory" After="ExecuteAction" Condition="UILevel = 5" />
+    <Show Dialog="ExitDialog" OnExit="success" Condition="UILevel = 5" />
+    <Show Dialog="UserExit" OnExit="cancel" Condition="UILevel = 5" />
+    <Show Dialog="FatalError" OnExit="error" Condition="UILevel = 5" />
+  </InstallUISequence>
+  <InstallExecuteSequence>
+    <Custom Action="OpsshInitializeDirectory" Before="CostInitialize" />
+    <Custom Action="OpsshRequireDirectory" After="CostFinalize" Condition="NOT Installed" />
+    <Custom Action="OpsshPrepareProgress" Before="InstallInitialize" Condition="UILevel = 5 AND NOT UPGRADINGPRODUCTCODE" />
+    <Custom Action="OpsshRollbackProgress" After="InstallInitialize" Condition="UILevel = 5 AND NOT UPGRADINGPRODUCTCODE" />
+    <Custom Action="OpsshBeginProgress" After="OpsshRollbackProgress" Condition="UILevel = 5 AND NOT UPGRADINGPRODUCTCODE" />
+    <Custom Action="OpsshEndProgress" Before="InstallFinalize" Condition="UILevel = 5 AND NOT UPGRADINGPRODUCTCODE" />
+  </InstallExecuteSequence>
+</Include>

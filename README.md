@@ -13,11 +13,11 @@ opssh is an SSH agent for the built-in Windows x64 OpenSSH client. It uses SSH k
 
 ## Install
 
-When a stable release is available, download the Windows x64 MSI. It installs for the current user. On the completion page, choose whether to start opssh at Windows sign-in and use it as the default SSH agent. Open **opssh** from the Start menu. The installer and opssh binaries are unsigned. [GitHub Releases](https://github.com/Cirnouo/opssh/releases)
+When a stable release is available, download the Windows x64 MSI. Choose English or Simplified Chinese and install for your account or for everyone on the PC. On the first installation, **Start opssh when I sign in to Windows** is selected and **Launch opssh now** is clear. Either choice takes effect when you select **Finish**. You can also open **opssh** from the Start menu. The installer and opssh binaries are unsigned. [GitHub Releases](https://github.com/Cirnouo/opssh/releases)
 
 To run opssh before the first stable release, follow the [source build steps](CONTRIBUTING.md#verify-and-submit).
 
-If opssh is running, choose **Quit opssh** from the tray before installing, repairing, upgrading, or uninstalling. See the [installation and maintenance steps](docs/user-guide/README.md#install) for the install location and what uninstall keeps.
+The guide covers folder selection, administrator approval, upgrades and removal, including what happens to the Windows OpenSSH agent. [Installation and maintenance](docs/user-guide/README.md#install)
 
 ## Quick start
 

@@ -1,0 +1,6 @@
+<Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+  <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+  <TextStyle Id="WixUI_Font_Emphasized" FaceName="Tahoma" Size="8" Bold="yes" />
+  <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+</Include>

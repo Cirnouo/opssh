@@ -1,0 +1,5 @@
+<Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Control Id="Bitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="234" TabSkip="yes" Text="OpsshSide" />
+
+  <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+</Include>

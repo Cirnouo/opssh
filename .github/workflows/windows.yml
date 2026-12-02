@@ -152,7 +152,10 @@ jobs:
         shell: pwsh
         env:
           WIX_PATH: ${{ steps.wix.outputs.path }}
-        run: ./tools/Test-PackagingFixture.ps1 -WixPath $env:WIX_PATH -OutputDirectory .artifacts/ci/package-fixture
+        run: |
+          ./tools/New-WindowsPackageLegalPayload.ps1 -OutputDirectory .artifacts/ci/legal
+          ./tools/Test-PackagingFixture.ps1 -WixPath $env:WIX_PATH -OutputDirectory .artifacts/ci/package-fixture `
+              -WixSourceArchive .artifacts/ci/legal/licenses/wix/wix-7.0.1-source.zip
       - name: Build and verify the Windows MSI
         id: packages
         shell: pwsh
@@ -161,13 +164,12 @@ jobs:
         run: |
           $release = (Get-Item -LiteralPath .artifacts/ci/release).FullName
           $version = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $release 'opssh-tray.dll')).Version.ToString(3)
-          foreach ($name in @('opssh-tray.exe', 'opssh-tray.dll', 'opssh-core.exe', 'opssh-agent-helper.exe')) {
+          foreach ($name in @('opssh.exe', 'opssh-tray.exe', 'opssh-tray.dll', 'opssh-core.exe', 'opssh-agent-helper.exe')) {
               if ((Get-AuthenticodeSignature -LiteralPath (Join-Path $release $name)).Status -ne 'NotSigned') {
                   throw "The first-party Windows binary has an unexpected signature state: $name"
               }
           }
           ./tools/Test-DistributionNotices.ps1 -ReleaseDirectory $release
-          ./tools/New-WindowsPackageLegalPayload.ps1 -OutputDirectory .artifacts/ci/legal
           ./tools/Build-WindowsPackages.ps1 -ReleaseDirectory $release -Version $version `
               -OutputDirectory .artifacts/ci/packages -WixPath $env:WIX_PATH -LegalDirectory .artifacts/ci/legal
           ./tools/Test-WindowsPackages.ps1 -ReleaseDirectory $release -Version $version `

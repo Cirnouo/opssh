@@ -21,8 +21,8 @@ $checkpoint = $null
 $msiexec = Join-Path ([Environment]::SystemDirectory) 'msiexec.exe'
 $logDirectory = Join-Path $ResultDirectory 'installer-logs'
 $arpPath = 'Software\Microsoft\Windows\CurrentVersion\Uninstall'
+$entryName = 'opssh-51789fe4-b851-4225-8e02-b09e6e2c4696'
 $installerRegistry = 'HKCU:\Software\opssh\Installer\Components'
-$guardMessage = 'Quit opssh before installing, repairing, or removing it.'
 
 function Get-Digest([string]$Path) {
     (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
@@ -48,14 +48,26 @@ function Stop-OwnedProcess([Diagnostics.Process]$Process) {
     }
 }
 
-function Invoke-Setup($Package, [string]$Operation, [string]$Expected) {
+function Invoke-Setup($Package, [string]$Operation, [string]$Expected, [string]$Directory) {
     $log = Join-Path $logDirectory "$($steps.Count).log"
     $command = switch ($Operation) {
         install { @('/i', $Package.Msi) }
         repair { @('/fav', $Package.Msi) }
         uninstall { @('/x', $Package.ProductCode) }
+        'registered-uninstall' {
+            $value = Get-ItemPropertyValue -LiteralPath (Join-Path 'HKCU:\' "$arpPath\$entryName") -Name QuietUninstallString
+            $prefix = '"' + $msiexec + '" '
+            if ($value -ine ($prefix + "/x $($Package.ProductCode) /qn /norestart")) { throw 'Unexpected registered quiet command.' }
+            $value.Substring($prefix.Length).Split(' ')
+        }
     }
-    $arguments = @($command) + @('/qn', '/norestart', '/l*v', $log)
+    $arguments = @($command)
+    if ($Operation -ne 'registered-uninstall') { $arguments += @('/qn', '/norestart') }
+    $arguments += @('/l*v', $log)
+    if ($Directory) {
+        if ($Operation -cne 'install') { throw 'A destination applies only to installation.' }
+        $arguments += "OPSSHINSTALLDIR=$Directory"
+    }
     $process = Start-OwnedProcess $msiexec $arguments
     try {
         if (!$process.WaitForExit(180000)) { throw 'Installer exceeded its deadline.' }
@@ -80,13 +92,13 @@ function Invoke-Setup($Package, [string]$Operation, [string]$Expected) {
         if ($code -ne 0) { throw 'Installer did not return success without a restart.' }
         return
     }
-    if ($Expected -eq 'guard') {
-        $message = [regex]::Escape($guardMessage)
-        $expectedCode = $win32Code -eq 1603
-    } else {
-        $message = 'A newer version of opssh is already installed\.'
-        $expectedCode = $win32Code -in 1603,1638
+    $message = switch ($Expected) {
+        downgrade { 'A newer version of opssh is already installed\.' }
+        legacy { 'The previous opssh installer requires every running copy of opssh to close\.|旧版 opssh 安装程序要求关闭所有正在运行的 opssh 副本' }
+        locked { 'Another process is using files from this opssh installation\.|另一个进程正在使用此次安装的 opssh 文件' }
     }
+    $expectedCode = ($Expected -in 'downgrade','legacy' -and $win32Code -in 1603,1638) -or
+        ($Expected -eq 'locked' -and $win32Code -eq 1603)
     if (!$expectedCode -or !(Test-Path -LiteralPath $log -PathType Leaf) -or
         !(Select-String -LiteralPath $log -Pattern $message -Quiet)) {
         throw 'Installer refusal did not establish the expected reason.'
@@ -117,7 +129,7 @@ function Get-Registration([string]$Hive) {
     if (!(Test-Path -LiteralPath $registry)) { return }
     foreach ($key in Get-ChildItem -LiteralPath $registry) {
         $entry = Get-ItemProperty -LiteralPath $key.PSPath
-        if ($entry.PSChildName -in @($previous.ProductCode, $candidate.ProductCode) -or $entry.DisplayName -eq 'opssh' -or
+        if ($entry.PSChildName -in @($entryName, $previous.ProductCode, $candidate.ProductCode) -or $entry.DisplayName -eq 'opssh' -or
             $entry.BundleUpgradeCode -contains '{93B28357-F0AD-4D07-8959-F18BFDE560E9}') {
             $entry
         }
@@ -223,11 +235,18 @@ function Assert-Installed($Package, $Other) {
         throw 'Expected one installed MSI of this version in the current user context.'
     }
     $script:checkpoint = 'visible MSI uninstall entry'
-    $registrations = @(Get-Registration 'HKCU:\'; Get-Registration 'HKLM:\')
-    if ($registrations.Count -ne 1 -or $registrations[0].PSChildName -ine $Package.ProductCode -or
-        $registrations[0].SystemComponent -eq 1 -or $registrations[0].WindowsInstaller -ne 1 -or
-        $registrations[0].DisplayName -cne 'opssh' -or $registrations[0].DisplayVersion -cne $Package.Version) {
-        throw 'Expected exactly one visible uninstall entry for the per-user MSI.'
+    $currentUser = @(Get-Registration 'HKCU:\')
+    $machine = @(Get-Registration 'HKLM:\')
+    $visible = @($currentUser | Where-Object { $_.SystemComponent -ne 1 })
+    $hidden = @(@($currentUser + $machine) | Where-Object { $_.SystemComponent -eq 1 })
+    $command = '"' + $msiexec + '" /x ' + $Package.ProductCode
+    if ($visible.Count -ne 1 -or @($machine | Where-Object { $_.SystemComponent -ne 1 }).Count -or
+        $hidden.Count -gt 1 -or @($hidden | Where-Object { $_.PSChildName -ine $Package.ProductCode -or $_.WindowsInstaller -ne 1 }).Count -or
+        $visible[0].PSChildName -cne $entryName -or $visible[0].WindowsInstaller -eq 1 -or
+        $visible[0].UninstallString -ine "$command /qf" -or $visible[0].QuietUninstallString -ine "$command /qn /norestart" -or
+        $visible[0].DisplayName -cne 'opssh' -or $visible[0].DisplayVersion -cne $Package.Version -or
+        $visible[0].Publisher -cne 'opssh contributors' -or $visible[0].InstallLocation.TrimEnd('\') -ine $installDirectory) {
+        throw 'Expected one current-user Installed apps entry with full and quiet MSI commands.'
     }
     $script:checkpoint = 'per-user Start menu shortcut'
     if (!(Test-Path -LiteralPath $shortcut -PathType Leaf) -or (Test-Path -LiteralPath $machineShortcut)) {
@@ -237,7 +256,7 @@ function Assert-Installed($Package, $Other) {
     try {
         $link = $shell.CreateShortcut($shortcut)
         try {
-            if ($link.TargetPath -ine (Join-Path $installDirectory 'opssh-tray.exe')) { throw 'The Start menu shortcut target differs.' }
+            if ($link.TargetPath -ine (Join-Path $installDirectory 'opssh.exe')) { throw 'The Start menu shortcut target differs.' }
         } finally {
             [void][Runtime.InteropServices.Marshal]::ReleaseComObject($link)
         }
@@ -256,16 +275,28 @@ function Assert-Installed($Package, $Other) {
     Assert-ProtectedState
 }
 
-function Assert-RunningGuard([string]$Name, $Package, [string]$Operation) {
+function Invoke-WithUnrelatedProcess([string]$Name, $Package, [string]$Operation, [string]$Expected = 'success') {
     $stub = Join-Path $PSScriptRoot "process-stubs/$Name.exe"
     $process = Start-OwnedProcess $stub @('-n', '600', '127.0.0.1')
     try {
         if ($process.HasExited -or $process.ProcessName -cne $Name) { throw 'The named process test fixture did not start.' }
-        Invoke-Setup $Package $Operation 'guard'
+        Invoke-Setup $Package $Operation $Expected
         if ($process.HasExited) { throw 'The installer stopped the running process.' }
     } finally {
         Stop-OwnedProcess $process
     }
+}
+
+function Move-InstalledFixtureAside([string]$Name) {
+    $installed = Get-Item -LiteralPath $installDirectory
+    $results = (Get-Item -LiteralPath $ResultDirectory).FullName
+    $backup = [IO.Path]::GetFullPath((Join-Path $results $Name))
+    if (!$installed.PSIsContainer -or ($installed.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $installed.FullName -ine $installDirectory -or $installed.Parent.FullName -ine $sharedPrograms -or
+        [IO.Path]::GetDirectoryName($backup) -ine $results -or (Test-Path -LiteralPath $backup)) {
+        throw 'Unexpected disposable installation or backup directory.'
+    }
+    Move-Item -LiteralPath $installed.FullName -Destination $backup
 }
 
 function Assert-InstalledCore($Package, $DriverFiles) {
@@ -279,8 +310,8 @@ function Assert-InstalledCore($Package, $DriverFiles) {
         if ((Get-Digest $target) -cne $driver.sha256) { throw 'The staged production core test driver changed.' }
     }
     $core = Join-Path $interop 'opssh-core.exe'
-    [IO.File]::Copy((Join-Path $installDirectory 'opssh-core.exe'), $core)
-    if ((Get-Digest $core) -ine ($Package.Files | Where-Object path -ceq 'opssh-core.exe').sha256) {
+    [IO.File]::Copy((Join-Path $installDirectory 'opssh-runtime/opssh-core.exe'), $core)
+    if ((Get-Digest $core) -ine ($Package.Files | Where-Object path -ceq 'opssh-runtime/opssh-core.exe').sha256) {
         throw 'The production core copy differs from the installed artifact.'
     }
     $process = Start-OwnedProcess $DotnetPath @((Join-Path $interop 'opssh-core.dll'), '--production-version', $Package.Version) @{
@@ -331,9 +362,7 @@ try {
     $shortcut = Join-Path $programs 'opssh.lnk'
     $machineShortcut = Join-Path $commonPrograms 'opssh.lnk'
     $settings = Join-Path $local 'opssh'
-    if ((Test-Path -LiteralPath $settings) -or @(Get-Process opssh-tray,opssh-core -ErrorAction SilentlyContinue).Count) {
-        throw 'Lifecycle verification requires an unused opssh profile and no running application.'
-    }
+    if (Test-Path -LiteralPath $settings) { throw 'Lifecycle verification requires an unused opssh profile.' }
     Assert-Uninstalled
     [void][IO.Directory]::CreateDirectory($sharedPrograms)
     if (@(Get-ChildItem -LiteralPath $sharedPrograms -Force).Count) {
@@ -346,37 +375,36 @@ try {
     $protectedState = Get-ProtectedState
     $startedCases = $true
 
-    $stage = 'running tray blocks initial MSI'
-    Assert-RunningGuard 'opssh-tray' $previous 'install'
-    Assert-Uninstalled
-    Assert-ProtectedState
+    $stage = 'verify original-user compensation and retry committed cleanup'
+    $fixture = Start-OwnedProcess (Join-Path $PSScriptRoot 'IntegrationRollback.exe') @($ExpectedSid, $ResultDirectory)
+    try {
+        if (!$fixture.WaitForExit(30000) -or $fixture.ExitCode -ne 0) { throw 'The original-user integration rollback fixture failed.' }
+    } finally { Stop-OwnedProcess $fixture }
 
-    $stage = 'prior MSI install'
-    Invoke-Setup $previous 'install' 'success'
+    $stage = 'prior MSI install with an unrelated tray running'
+    Invoke-WithUnrelatedProcess 'opssh-tray' $previous 'install'
     Assert-Installed $previous $candidate
+    $instanceKey = 'HKCU:\Software\opssh\Installer'
+    $instance = Get-ItemPropertyValue -LiteralPath $instanceKey -Name Instance
+    if ($instance -cnotmatch '\A[0-9a-f]{32}\z') { throw 'Missing scoped installation lifetime.' }
+    $choiceFile = Join-Path $settings "system-agent-$instance.json"
+    [IO.File]::WriteAllText($choiceFile, '{"version":2,"enabled":false}')
+    $choiceHash = Get-Digest $choiceFile
     if ($DotnetPath -and $metadata.productionVersion -ceq $previous.Version) {
         $stage = 'isolated installed production core smoke'
         Assert-InstalledCore $previous $metadata.interop
     }
 
-    $missing = Join-Path $installDirectory 'opssh-tray.pri'
-    Remove-Item -LiteralPath $missing
-    $stage = 'running core blocks MSI repair'
-    Assert-RunningGuard 'opssh-core' $previous 'repair'
-    if (Test-Path -LiteralPath $missing) { throw 'The refused repair modified the payload.' }
-    Assert-ProtectedState
-
-    $stage = 'MSI repair'
-    Invoke-Setup $previous 'repair' 'success'
+    Move-InstalledFixtureAside 'payload-before-repair'
+    $stage = 'MSI repair with an unrelated core running'
+    Invoke-WithUnrelatedProcess 'opssh-core' $previous 'repair'
     Assert-Installed $previous $candidate
 
-    $stage = 'running core blocks MSI upgrade'
-    Assert-RunningGuard 'opssh-core' $candidate 'install'
-    Assert-Installed $previous $candidate
-
-    $stage = 'MSI major upgrade'
-    Invoke-Setup $candidate 'install' 'success'
+    $stage = 'MSI major upgrade with an unrelated core running'
+    Invoke-WithUnrelatedProcess 'opssh-core' $candidate 'install'
     Assert-Installed $candidate $previous
+    if ((Get-ItemPropertyValue -LiteralPath $instanceKey -Name Instance) -cne $instance -or
+        (Get-Digest $choiceFile) -cne $choiceHash) { throw 'An upgrade replaced the saved agent choice.' }
     if ($DotnetPath -and $metadata.productionVersion -ceq $candidate.Version) {
         $stage = 'isolated installed production core smoke'
         Assert-InstalledCore $candidate $metadata.interop
@@ -386,14 +414,52 @@ try {
     Invoke-Setup $previous 'install' 'downgrade'
     Assert-Installed $candidate $previous
 
-    $stage = 'running tray blocks MSI removal'
-    Assert-RunningGuard 'opssh-tray' $candidate 'uninstall'
+    $stage = 'registered uninstall with a real lock on an installed file'
+    $held = [IO.File]::Open((Join-Path $installDirectory 'opssh-runtime/opssh-core.exe'), 'Open', 'Read', 'Read')
+    try { Invoke-Setup $candidate 'registered-uninstall' 'locked' }
+    finally { $held.Dispose() }
     Assert-Installed $candidate $previous
+    if ((Get-Digest $choiceFile) -cne $choiceHash) { throw 'A refused uninstall changed the saved agent choice.' }
 
-    $stage = 'MSI uninstall'
+    $stage = 'MSI uninstall with an unrelated tray running'
+    Invoke-WithUnrelatedProcess 'opssh-tray' $candidate 'registered-uninstall'
+    Assert-Uninstalled
+    if ((Test-Path -LiteralPath $choiceFile) -or @(Get-ChildItem -LiteralPath $settings -Filter '.agent-remove-*.tmp').Count) {
+        throw 'Uninstall did not retire the completed agent choice.'
+    }
+    Assert-ProtectedState
+
+    $stage = 'reinstall to a custom current-user directory'
+    $installDirectory = Join-Path $sharedPrograms 'opssh custom folder'
+    Invoke-Setup $candidate 'install' 'success' $installDirectory
+    Assert-Installed $candidate $previous
+    $freshInstance = Get-ItemPropertyValue -LiteralPath $instanceKey -Name Instance
+    if ($freshInstance -cnotmatch '\A[0-9a-f]{32}\z' -or $freshInstance -ceq $instance) {
+        throw 'Reinstall must establish a new installation lifetime.'
+    }
+    $stage = 'uninstall after loss of the registered payload'
+    Move-InstalledFixtureAside 'missing-payload'
     Invoke-Setup $candidate 'uninstall' 'success'
     Assert-Uninstalled
     Assert-ProtectedState
+    if ($metadata.legacySha256) {
+        $stage = 'install the frozen flat-layout package'
+        $old = Join-Path $PSScriptRoot 'legacy-flat-fixture.msi'
+        if ((Get-Digest $old) -cne $metadata.legacySha256) { throw 'The legacy fixture changed.' }
+        $legacy = [PSCustomObject]@{ Msi = $old; ProductCode = '{5968A535-6409-4A0B-86E3-A08D46D2274F}' }
+        $installDirectory = Join-Path $sharedPrograms 'opssh'
+        Invoke-Setup $legacy 'install' 'success'
+        $stage = 'detect the legacy process guard before disturbing either copy'
+        Invoke-WithUnrelatedProcess 'opssh-tray' $candidate 'install' 'legacy'
+        if (!(Test-Path -LiteralPath (Join-Path $installDirectory 'opssh-legacy-fixture.txt'))) { throw 'The previous payload changed.' }
+        $stage = 'retry the flat-layout upgrade after the other copy exits'
+        Invoke-Setup $candidate 'install' 'success'
+        Assert-Installed $candidate $previous
+        $stage = 'remove upgraded legacy fixture'
+        Invoke-Setup $candidate 'uninstall' 'success'
+        Assert-Uninstalled
+        Assert-ProtectedState
+    }
     $stage = 'passed'
 } catch {
     # Keep installer log paths and raw host errors inside the disposable job.
@@ -406,7 +472,8 @@ try {
         $stage = 'remove any remaining owned lifecycle MSI'
         try {
             $checkpoint = 'owned MSI cleanup inventory'
-            foreach ($package in @($candidate, $previous)) {
+            foreach ($package in @($candidate, $previous, $legacy)) {
+                if (!$package) { continue }
                 $owned = @(Get-MsiInstallations $package)
                 if (!$owned.Count) { continue }
                 if ($owned.Count -ne 1 -or !$owned[0].owned -or !$owned[0].installed) {

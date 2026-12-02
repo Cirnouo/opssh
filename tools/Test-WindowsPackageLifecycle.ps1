@@ -7,13 +7,18 @@ param(
     [Parameter(Mandatory)][string]$PreviousVersion,
     [Parameter(Mandatory)][string]$ReportPath,
     [string]$InteropDirectory,
-    [string]$ProductionVersion = $Version
+    [string]$LegacyMsi,
+    [string]$ProductionVersion = $Version,
+    [string]$DisposableComputerName
 )
 
 $ErrorActionPreference = 'Stop'
-if (!$IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
-    $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') {
-    throw 'Run installer lifecycle provisioning only on a disposable GitHub-hosted Windows x64 runner.'
+$hosted = $env:GITHUB_ACTIONS -ceq 'true' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
+    $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64'
+$namedVm = $DisposableComputerName -and $DisposableComputerName -ieq [Environment]::MachineName -and
+    @(Get-CimInstance Win32_ComputerSystem | Where-Object { $_.HypervisorPresent -and $_.Model -match 'Virtual|VMware|KVM|QEMU' }).Count -eq 1
+if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64' -or !($hosted -or $namedVm)) {
+    throw 'Run lifecycle provisioning on a disposable Windows x64 runner or an explicitly named test VM.'
 }
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 try {
@@ -148,6 +153,7 @@ $nativeErrorCode = $null
 $workerExitCode = $null
 $report = $null
 $metadata = $null
+$machineEntryVerified = $false
 $installerPolicyPath = 'SOFTWARE\Policies\Microsoft\Windows\Installer'
 $policyHive = $null
 $policyKey = $null
@@ -182,7 +188,13 @@ try {
         candidate = Copy-Package $PackageDirectory $Version 'candidate'
     }
     if ($metadata.previous.productCode -ceq $metadata.candidate.productCode) { throw 'Expected different product codes.' }
-    $expectedSteps = 9
+    $expectedSteps = 8
+    if ($LegacyMsi) {
+        $old = Join-Path $stage 'legacy-flat-fixture.msi'
+        [IO.File]::Copy((Get-Item -LiteralPath $LegacyMsi).FullName, $old)
+        $metadata.legacySha256 = (Get-FileHash -LiteralPath $old).Hash
+        $expectedSteps += 4
+    }
     if ($InteropDirectory) {
         $phase = 'stage the production core test driver'
         $interop = Join-Path $stage 'interop'
@@ -203,36 +215,48 @@ try {
     $metadata | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $stage 'inputs.json') -Encoding utf8
     $worker = Join-Path $stage 'Test-WindowsPackageLifecycleUser.ps1'
     [IO.File]::Copy((Join-Path $PSScriptRoot 'Test-WindowsPackageLifecycleUser.ps1'), $worker)
+    $framework = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319'
+    $installerSource = Join-Path (Split-Path -Parent $PSScriptRoot) 'installer'
+    $fixtureSources = @((Join-Path $PSScriptRoot 'tests/InstallerIntegrationRollback.cs'),
+        (Join-Path $installerSource 'Common/InstallIntegrations.cs'), (Join-Path $installerSource 'Lifecycle/UserAgentChoice.cs')) |
+        ForEach-Object { (Get-Item -LiteralPath $_).FullName }
+    & (Join-Path $framework 'csc.exe') /nologo /optimize+ /target:exe "/out:$stage\IntegrationRollback.exe" @fixtureSources
+    if ($LASTEXITCODE -ne 0) { throw 'Could not compile the original-user rollback fixture.' }
     $stubs = Join-Path $stage 'process-stubs'
     [void][IO.Directory]::CreateDirectory($stubs)
     foreach ($imageName in @('opssh-tray.exe', 'opssh-core.exe')) {
         [IO.File]::Copy((Join-Path ([Environment]::SystemDirectory) 'ping.exe'), (Join-Path $stubs $imageName))
     }
 
-    $phase = 'enable per-user MSI on the disposable runner'
-    $policyHive = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
-        [Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
-    $policyKey = $policyHive.OpenSubKey($installerPolicyPath, $true)
-    if (!$policyKey) {
-        $policyKey = $policyHive.CreateSubKey($installerPolicyPath)
-        $createdPolicyKey = $true
-    }
-    if ($policyKey.GetValueNames() -contains 'DisableMSI') {
-        $original = $policyKey.GetValue('DisableMSI')
-        if ($original -isnot [int] -or $policyKey.GetValueKind('DisableMSI') -ne [Microsoft.Win32.RegistryValueKind]::DWord) {
-            throw 'Unexpected Windows Installer policy type on the hosted runner.'
+    if ($hosted) {
+        $phase = 'enable per-user MSI on the disposable runner'
+        $policyHive = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
+            [Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+        $policyKey = $policyHive.OpenSubKey($installerPolicyPath, $true)
+        if (!$policyKey) {
+            $policyKey = $policyHive.CreateSubKey($installerPolicyPath)
+            $createdPolicyKey = $true
         }
-        $policy.originalDisableMsi = $original
-    }
-    $capturedPolicyValue = $true
-    if ($null -eq $policy.originalDisableMsi -or $policy.originalDisableMsi -ne 0) {
-        $changedPolicyValue = $true
-        $policyKey.SetValue('DisableMSI', 0, [Microsoft.Win32.RegistryValueKind]::DWord)
-    }
-    $policy.testDisableMsi = $policyKey.GetValue('DisableMSI')
-    if ($policy.testDisableMsi -isnot [int] -or $policy.testDisableMsi -ne 0 -or
-        $policyKey.GetValueKind('DisableMSI') -ne [Microsoft.Win32.RegistryValueKind]::DWord) {
-        throw 'Could not enable per-user MSI on the hosted runner.'
+        if ($policyKey.GetValueNames() -contains 'DisableMSI') {
+            $original = $policyKey.GetValue('DisableMSI')
+            if ($original -isnot [int] -or $policyKey.GetValueKind('DisableMSI') -ne [Microsoft.Win32.RegistryValueKind]::DWord) {
+                throw 'Unexpected Windows Installer policy type on the hosted runner.'
+            }
+            $policy.originalDisableMsi = $original
+        }
+        $capturedPolicyValue = $true
+        if ($null -eq $policy.originalDisableMsi -or $policy.originalDisableMsi -ne 0) {
+            $changedPolicyValue = $true
+            $policyKey.SetValue('DisableMSI', 0, [Microsoft.Win32.RegistryValueKind]::DWord)
+        }
+        $policy.testDisableMsi = $policyKey.GetValue('DisableMSI')
+        if ($policy.testDisableMsi -isnot [int] -or $policy.testDisableMsi -ne 0 -or
+            $policyKey.GetValueKind('DisableMSI') -ne [Microsoft.Win32.RegistryValueKind]::DWord) {
+            throw 'Could not enable per-user MSI on the hosted runner.'
+        }
+    } else {
+        # Run against the guest's effective installer policy without changing it.
+        $policy.restored = $true
     }
 
     $phase = 'run standard-user lifecycle cases'
@@ -270,6 +294,19 @@ try {
     if ($workerExitCode -ne 0 -or !$report.passed -or !$report.verifiedStandardUser -or
         !$report.installerCleanupPassed -or $report.phase -cne 'passed' -or @($report.steps).Count -ne $expectedSteps) {
         $testFailure = $true
+    }
+    if (!$testFailure) {
+        $phase = 'verify machine registration and login task cleanup for two Windows accounts'
+        $candidateMsi = Join-Path $stage "candidate/opssh-$Version-windows-x64.msi"
+        $machineCheck = @{
+            Msi = $candidateMsi
+            ProductCode = $metadata.candidate.productCode
+            Version = $Version
+            TestUser = [pscredential]::new($user.Name, $password)
+            DisposableComputerName = $DisposableComputerName
+        }
+        & (Join-Path $PSScriptRoot 'tests/Test-MachineInstalledApps.ps1') @machineCheck
+        $machineEntryVerified = $true
     }
 } catch {
     $testFailure = $true
@@ -354,6 +391,7 @@ try {
     workerExitCode = $workerExitCode
     inputs = $metadata
     lifecycle = $report
+    machineEntryVerified = $machineEntryVerified
 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $ReportPath -Encoding utf8
 if ($cleanupFailure -or $policy.restored -eq $false) { throw 'Disposable lifecycle cleanup failed. Discard the hosted runner.' }
 if ($testFailure) { throw "Windows package lifecycle verification failed during $phase." }

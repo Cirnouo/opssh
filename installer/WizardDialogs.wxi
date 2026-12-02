@@ -1,0 +1,213 @@
+<Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- Geometry and control patterns from WiX 7.0.1 WixUI, copyright .NET Foundation
+       and contributors, Microsoft Reciprocal License. See third_party/licenses/wix. -->
+  <Dialog Id="OpsshLanguageDlg" Width="370" Height="270" Title="[TWindow]" >
+    <?include Banner.wxi?>
+    <Control Id="Language" Type="ComboBox" X="20" Y="83" Width="220" Height="65" Property="OPSSHLANGUAGE" ComboList="yes">
+      <ComboBox Property="OPSSHLANGUAGE">
+        <ListItem Value="en-US" Text="English" />
+        <ListItem Value="zh-CN" Text="简体中文" />
+      </ComboBox>
+    </Control>
+    <Control Id="TitleEnglish" Type="Text" X="15" Y="6" Width="320" Height="15" Transparent="yes" NoPrefix="yes" ShowCondition="OPSSHLANGUAGE = &quot;en-US&quot;" HideCondition="NOT (OPSSHLANGUAGE = &quot;en-US&quot;)" Text="{\WixUI_Font_Title}[OpsshEnglishlanguageHeading]" />
+    <Control Id="DescriptionEnglish" Type="Text" X="25" Y="23" Width="335" Height="18" Transparent="yes" NoPrefix="yes" ShowCondition="OPSSHLANGUAGE = &quot;en-US&quot;" HideCondition="NOT (OPSSHLANGUAGE = &quot;en-US&quot;)" Text="[OpsshEnglishlanguageIntro]" />
+    <Control Id="LanguageLabelEnglish" Type="Text" X="20" Y="65" Width="330" Height="14" Transparent="yes" NoPrefix="yes" ShowCondition="OPSSHLANGUAGE = &quot;en-US&quot;" HideCondition="NOT (OPSSHLANGUAGE = &quot;en-US&quot;)" Text="[OpsshEnglishlanguageField]" />
+    <Control Id="HintEnglish" Type="Text" X="20" Y="109" Width="330" Height="32" Transparent="yes" NoPrefix="yes" ShowCondition="OPSSHLANGUAGE = &quot;en-US&quot;" HideCondition="NOT (OPSSHLANGUAGE = &quot;en-US&quot;)" Text="[OpsshEnglishlanguageHint]" />
+    <Control Id="BackEnglish" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="[OpsshEnglishWixUIBack]" Disabled="yes" ShowCondition="OPSSHLANGUAGE = &quot;en-US&quot;" HideCondition="NOT (OPSSHLANGUAGE = &quot;en-US&quot;)" />
+    <Control Id="NextEnglish" Type="PushButton" X="236" Y="243" Width="56" Height="17" Text="[OpsshEnglishWixUINext]" Default="yes" ShowCondition="OPSSHLANGUAGE = &quot;en-US&quot;" HideCondition="NOT (OPSSHLANGUAGE = &quot;en-US&quot;)">
+      <Publish Event="DoAction" Value="OpsshChooseLanguage" Order="1" Condition="1" />
+      <Publish Event="NewDialog" Value="LicenseAgreementDlg" Order="2" Condition="1" />
+    </Control>
+    <Control Id="CancelEnglish" Type="PushButton" X="304" Y="243" Width="56" Height="17" Text="[OpsshEnglishWixUICancel]" Cancel="yes" ShowCondition="OPSSHLANGUAGE = &quot;en-US&quot;" HideCondition="NOT (OPSSHLANGUAGE = &quot;en-US&quot;)">
+      <Publish Event="DoAction" Value="OpsshChooseLanguage" Order="1" Condition="1" />
+      <Publish Event="SpawnDialog" Value="CancelDlg" Order="2" Condition="1" />
+    </Control>
+    <Control Id="TitleChinese" Type="Text" X="15" Y="6" Width="320" Height="15" Transparent="yes" NoPrefix="yes" ShowCondition="OPSSHLANGUAGE = &quot;zh-CN&quot;" HideCondition="NOT (OPSSHLANGUAGE = &quot;zh-CN&quot;)" Text="{\WixUI_Font_Title}[OpsshChineselanguageHeading]" />
+    <Control Id="DescriptionChinese" Type="Text" X="25" Y="23" Width="335" Height="18" Transparent="yes" NoPrefix="yes" ShowCondition="OPSSHLANGUAGE = &quot;zh-CN&quot;" HideCondition="NOT (OPSSHLANGUAGE = &quot;zh-CN&quot;)" Text="[OpsshChineselanguageIntro]" />
+    <Control Id="LanguageLabelChinese" Type="Text" X="20" Y="65" Width="330" Height="14" Transparent="yes" NoPrefix="yes" ShowCondition="OPSSHLANGUAGE = &quot;zh-CN&quot;" HideCondition="NOT (OPSSHLANGUAGE = &quot;zh-CN&quot;)" Text="[OpsshChineselanguageField]" />
+    <Control Id="HintChinese" Type="Text" X="20" Y="109" Width="330" Height="32" Transparent="yes" NoPrefix="yes" ShowCondition="OPSSHLANGUAGE = &quot;zh-CN&quot;" HideCondition="NOT (OPSSHLANGUAGE = &quot;zh-CN&quot;)" Text="[OpsshChineselanguageHint]" />
+    <Control Id="BackChinese" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="[OpsshChineseWixUIBack]" Disabled="yes" ShowCondition="OPSSHLANGUAGE = &quot;zh-CN&quot;" HideCondition="NOT (OPSSHLANGUAGE = &quot;zh-CN&quot;)" />
+    <Control Id="NextChinese" Type="PushButton" X="236" Y="243" Width="56" Height="17" Text="[OpsshChineseWixUINext]" ShowCondition="OPSSHLANGUAGE = &quot;zh-CN&quot;" HideCondition="NOT (OPSSHLANGUAGE = &quot;zh-CN&quot;)">
+      <Publish Event="DoAction" Value="OpsshChooseLanguage" Order="1" Condition="1" />
+      <Publish Event="NewDialog" Value="LicenseAgreementDlg" Order="2" Condition="1" />
+    </Control>
+    <Control Id="CancelChinese" Type="PushButton" X="304" Y="243" Width="56" Height="17" Text="[OpsshChineseWixUICancel]" ShowCondition="OPSSHLANGUAGE = &quot;zh-CN&quot;" HideCondition="NOT (OPSSHLANGUAGE = &quot;zh-CN&quot;)">
+      <Publish Event="DoAction" Value="OpsshChooseLanguage" Order="1" Condition="1" />
+      <Publish Event="SpawnDialog" Value="CancelDlg" Order="2" Condition="1" />
+    </Control>
+  </Dialog>
+
+  <Dialog Id="LicenseAgreementDlg" Width="370" Height="270" Title="[TWindow]" >
+    <?include Banner.wxi?>
+    <Control Id="Title" Type="Text" X="15" Y="6" Width="320" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}[TLicenseAgreementDlgTitle]" />
+    <Control Id="Description" Type="Text" X="25" Y="23" Width="335" Height="18" Transparent="yes" NoPrefix="yes" Text="[TLicenseAgreementDlgDescription]" />
+    <Control Id="LicenseText" Type="ScrollableText" X="20" Y="60" Width="330" Height="140" Sunken="yes" TabSkip="no">
+      <Text SourceFile="$(var.InstallerUI)/License.rtf" />
+    </Control>
+    <Control Id="Accepted" Type="CheckBox" X="20" Y="207" Width="330" Height="18" Property="OpsshAccepted" CheckBoxValue="1" Text="[TLicenseAgreementDlgLicenseAcceptedCheckBox]" />
+    <Control Id="Print" Type="PushButton" X="112" Y="243" Width="56" Height="17" Text="[TWixUIPrint]" >
+      <Publish Event="MsiPrint" Value="LicenseText" Order="1" Condition="1" />
+    </Control>
+    <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="[TWixUIBack]" >
+      <Publish Event="NewDialog" Value="OpsshLanguageDlg" Order="1" Condition="1" />
+    </Control>
+    <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Text="[TWixUINext]" Default="yes" EnableCondition="OpsshAccepted" DisableCondition="NOT OpsshAccepted">
+      <Publish Event="NewDialog" Value="InstallScopeDlg" Order="1" Condition="OpsshAccepted" />
+    </Control>
+    <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Text="[TWixUICancel]" Cancel="yes">
+      <Publish Event="SpawnDialog" Value="CancelDlg" Order="1" Condition="1" />
+    </Control>
+  </Dialog>
+
+  <Dialog Id="InstallScopeDlg" Width="370" Height="270" Title="[TWindow]" >
+    <?include Banner.wxi?>
+    <Control Id="Title" Type="Text" X="15" Y="6" Width="320" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}[TInstallScopeDlgTitle]" />
+    <Control Id="Description" Type="Text" X="25" Y="23" Width="335" Height="18" Transparent="yes" NoPrefix="yes" Text="[TInstallScopeDlgDescription]" />
+    <Control Id="BothScopes" Type="RadioButtonGroup" X="20" Y="55" Width="330" Height="120" Property="OpsshScope" DisableCondition="OpsshRelated">
+      <RadioButtonGroup Property="OpsshScope">
+        <RadioButton Value="user" X="0" Y="0" Width="325" Height="16" Text="{\WixUI_Font_Emphasized}[TInstallScopeDlgPerUser]" />
+        <RadioButton Value="machine" X="0" Y="60" Width="325" Height="16" Text="{\WixUI_Font_Emphasized}[TInstallScopeDlgPerMachine]" />
+      </RadioButtonGroup>
+    </Control>
+    <Control Id="PerUserDescription" Type="Text" X="33" Y="73" Width="300" Height="36" Transparent="yes" NoPrefix="yes" Text="[TInstallScopeDlgPerUserDescription]" />
+    <Control Id="PerMachineDescription" Type="Text" X="33" Y="133" Width="300" Height="36" Transparent="yes" NoPrefix="yes" Text="[TInstallScopeDlgPerMachineDescription]" />
+    <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="[TWixUIBack]" >
+      <Publish Event="NewDialog" Value="LicenseAgreementDlg" Order="1" Condition="1" />
+    </Control>
+    <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Text="[TWixUINext]" Default="yes">
+      <Publish Event="DoAction" Value="OpsshChooseScope" Order="1" Condition="1" />
+      <Publish Event="NewDialog" Value="InstallDirDlg" Order="5" Condition="1" />
+    </Control>
+    <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Text="[TWixUICancel]" Cancel="yes">
+      <Publish Event="SpawnDialog" Value="CancelDlg" Order="1" Condition="1" />
+    </Control>
+  </Dialog>
+
+  <Dialog Id="InstallDirDlg" Width="370" Height="270" Title="[TWindow]" >
+    <?include Banner.wxi?>
+    <Control Id="Title" Type="Text" X="15" Y="6" Width="320" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}[TInstallDirDlgTitle]" />
+    <Control Id="Description" Type="Text" X="25" Y="23" Width="335" Height="18" Transparent="yes" NoPrefix="yes" Text="[TInstallDirDlgDescription]" />
+    <Control Id="FolderLabel" Type="Text" X="20" Y="60" Width="290" Height="30" Transparent="yes" NoPrefix="yes" Text="[TInstallDirDlgFolderLabel]" />
+    <Control Id="Folder" Type="PathEdit" X="20" Y="100" Width="320" Height="18" Property="OPSSHINSTALLDIR" DisableCondition="OpsshRelated" />
+    <Control Id="ChangeFolder" Type="PushButton" X="20" Y="120" Width="60" Height="17" Text="[TInstallDirDlgChange]" DisableCondition="OpsshRelated">
+      <Publish Event="SpawnDialog" Value="BrowseDlg" Order="1" Condition="1" />
+    </Control>
+    <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="[TWixUIBack]" >
+      <Publish Event="NewDialog" Value="InstallScopeDlg" Order="1" Condition="1" />
+    </Control>
+    <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Text="[TWixUINext]" Default="yes">
+      <Publish Event="DoAction" Value="OpsshCheckDirectory" Order="1" Condition="1" />
+      <Publish Event="SetTargetPath" Value="OPSSHINSTALLDIR" Order="2" Condition="OpsshValidDirectory AND NOT OpsshRelated" />
+      <Publish Event="SpawnDialog" Value="OpsshDirectoryErrorDlg" Order="4" Condition="NOT OpsshValidDirectory" />
+      <Publish Event="NewDialog" Value="VerifyReadyDlg" Order="5" Condition="OpsshValidDirectory" />
+    </Control>
+    <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Text="[TWixUICancel]" Cancel="yes">
+      <Publish Event="SpawnDialog" Value="CancelDlg" Order="1" Condition="1" />
+    </Control>
+  </Dialog>
+
+  <Dialog Id="OpsshDirectoryErrorDlg" Width="260" Height="85" Title="[TWindow]" NoMinimize="yes">
+    <Control Id="Icon" Type="Icon" X="15" Y="15" Width="24" Height="24" IconSize="32" Text="OpsshInfo" />
+    <Control Id="Prompt" Type="Text" X="48" Y="15" Width="194" Height="34" Transparent="yes" NoPrefix="yes" Text="[OpsshDirectoryMessage]" />
+    <Control Id="OK" Type="PushButton" X="102" Y="57" Width="56" Height="17" Text="[TWixUIOK]" Default="yes" Cancel="yes">
+      <Publish Event="EndDialog" Value="Return" Order="1" Condition="1" />
+    </Control>
+  </Dialog>
+
+  <Dialog Id="BrowseDlg" Width="370" Height="270" Title="[TWindow]" >
+    <?include Banner.wxi?>
+    <Control Id="Title" Type="Text" X="15" Y="6" Width="320" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}[TBrowseDlgTitle]" />
+    <Control Id="Description" Type="Text" X="25" Y="23" Width="335" Height="18" Transparent="yes" NoPrefix="yes" Text="[TBrowseDlgDescription]" />
+    <Control Id="ComboLabel" Type="Text" X="25" Y="58" Width="44" Height="12" Transparent="yes" NoPrefix="yes" Text="[TBrowseDlgComboLabel]" />
+    <Control Id="DirectoryCombo" Type="DirectoryCombo" X="70" Y="55" Width="220" Height="80" Property="OPSSHINSTALLDIR" Fixed="yes" Remote="no" />
+    <Control Id="Up" Type="PushButton" X="298" Y="55" Width="19" Height="19" Icon="yes" IconSize="16" Text="OpsshUp" ToolTip="[TUp]">
+      <Publish Event="DirectoryListUp" Value="0" Order="1" Condition="1" />
+    </Control>
+    <Control Id="NewFolder" Type="PushButton" X="325" Y="55" Width="19" Height="19" Icon="yes" IconSize="16" Text="OpsshNewFolder" ToolTip="[TNewFolder]">
+      <Publish Event="DirectoryListNew" Value="0" Order="1" Condition="1" />
+    </Control>
+    <Control Id="DirectoryList" Type="DirectoryList" X="25" Y="83" Width="320" Height="98" Property="OPSSHINSTALLDIR" Sunken="yes" TabSkip="no" />
+    <Control Id="PathLabel" Type="Text" X="25" Y="190" Width="320" Height="12" Transparent="yes" NoPrefix="yes" Text="[TBrowseDlgPathLabel]" />
+    <Control Id="PathEdit" Type="PathEdit" X="25" Y="202" Width="320" Height="18" Property="OPSSHINSTALLDIR" />
+    <Control Id="OK" Type="PushButton" X="240" Y="243" Width="56" Height="17" Text="[TWixUIOK]" Default="yes">
+      <Publish Event="SetTargetPath" Value="OPSSHINSTALLDIR" Order="1" Condition="1" />
+      <Publish Event="EndDialog" Value="Return" Order="2" Condition="1" />
+    </Control>
+    <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Text="[TWixUICancel]" Cancel="yes">
+      <Publish Event="Reset" Value="0" Order="1" Condition="1" />
+      <Publish Event="EndDialog" Value="Return" Order="2" Condition="1" />
+    </Control>
+  </Dialog>
+
+  <Dialog Id="VerifyReadyDlg" Width="370" Height="270" Title="[TWindow]" >
+    <?include Banner.wxi?>
+    <Control Id="Title" Type="Text" X="15" Y="15" Width="300" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}[TVerifyReadyDlgInstallTitle]" />
+    <Control Id="Description" Type="Text" X="25" Y="70" Width="320" Height="45" Transparent="yes" NoPrefix="yes" Text="[TVerifyReadyDlgInstallText]" />
+    <Control Id="InstallSummary" Type="Text" X="25" Y="116" Width="320" Height="75" Text="[OpsshScopeLabel]&#13;&#10;[OPSSHINSTALLDIR]" NoPrefix="yes" />
+    <Control Id="Back" Type="PushButton" X="156" Y="243" Width="56" Height="17" Text="[TWixUIBack]" >
+      <Publish Event="NewDialog" Value="InstallDirDlg" Order="1" Condition="1" />
+    </Control>
+    <Control Id="Apply" Type="PushButton" X="212" Y="243" Width="80" Height="17" Text="[TVerifyReadyDlgInstall]" Default="yes" ElevationShield="yes" ShowCondition="NOT OpsshUiElevated AND (OpsshScope = &quot;machine&quot;)" HideCondition="NOT (NOT OpsshUiElevated AND (OpsshScope = &quot;machine&quot;))">
+      <Publish Event="EndDialog" Value="Return" Order="1" Condition="1" />
+    </Control>
+    <Control Id="ApplyNoShield" Type="PushButton" X="212" Y="243" Width="80" Height="17" Text="[TVerifyReadyDlgInstall]" ShowCondition="NOT (NOT OpsshUiElevated AND (OpsshScope = &quot;machine&quot;))" HideCondition="NOT OpsshUiElevated AND (OpsshScope = &quot;machine&quot;)">
+      <Publish Event="EndDialog" Value="Return" Order="1" Condition="1" />
+    </Control>
+    <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Text="[TWixUICancel]" Cancel="yes">
+      <Publish Event="SpawnDialog" Value="CancelDlg" Order="1" Condition="1" />
+    </Control>
+  </Dialog>
+
+  <Dialog Id="OpsshRemoveDlg" Width="370" Height="270" Title="[TWindow]" >
+    <?include Banner.wxi?>
+    <Control Id="Title" Type="Text" X="15" Y="15" Width="300" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}[TVerifyReadyDlgRemoveTitle]" />
+    <Control Id="Description" Type="Text" X="25" Y="70" Width="320" Height="45" Transparent="yes" NoPrefix="yes" Text="[TremoveBody]" />
+    <Control Id="RemoveScope" Type="Text" X="25" Y="117" Width="320" Height="50" Text="[OpsshRestoreNotice]" NoPrefix="yes" />
+    <Control Id="DataKept" Type="Text" X="25" Y="170" Width="320" Height="38" Transparent="yes" NoPrefix="yes" Text="[TdataKept]" />
+    <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Text="[TWixUICancel]" Cancel="yes">
+      <Publish Event="SpawnDialog" Value="CancelDlg" Order="1" Condition="1" />
+    </Control>
+    <Control Id="Apply" Type="PushButton" X="212" Y="243" Width="80" Height="17" Text="[TVerifyReadyDlgRemove]" Default="yes" ElevationShield="yes" ShowCondition="NOT OpsshUiElevated AND (OpsshScope = &quot;machine&quot; OR OpsshRestoreRequired)" HideCondition="NOT (NOT OpsshUiElevated AND (OpsshScope = &quot;machine&quot; OR OpsshRestoreRequired))">
+      <Publish Property="REMOVE" Value="ALL" Order="1" Condition="1" />
+      <Publish Property="OpsshRestoreDecision" Value="{}" Order="2" Condition="1" />
+      <Publish Event="DoAction" Value="OpsshAuthorizeUserRestore" Order="3" Condition="OpsshScope = &quot;user&quot; AND OpsshRestoreRequired" />
+      <Publish Event="SpawnDialog" Value="OpsshRestoreError" Order="4" Condition="OpsshScope = &quot;user&quot; AND OpsshRestoreRequired AND NOT (OpsshRestoreDecision = &quot;approved&quot; OR OpsshRestoreDecision = &quot;canceled&quot;)" />
+      <Publish Event="EndDialog" Value="Exit" Order="5" Condition="OpsshScope = &quot;user&quot; AND OpsshRestoreRequired AND OpsshRestoreDecision = &quot;canceled&quot;" />
+      <Publish Event="Remove" Value="ALL" Order="6" Condition="OpsshScope = &quot;machine&quot; OR NOT OpsshRestoreRequired OR OpsshRestoreDecision = &quot;approved&quot;" />
+      <Publish Event="EndDialog" Value="Return" Order="7" Condition="OpsshScope = &quot;machine&quot; OR NOT OpsshRestoreRequired OR OpsshRestoreDecision = &quot;approved&quot;" />
+    </Control>
+    <Control Id="ApplyNoShield" Type="PushButton" X="212" Y="243" Width="80" Height="17" Text="[TVerifyReadyDlgRemove]" ShowCondition="NOT (NOT OpsshUiElevated AND (OpsshScope = &quot;machine&quot; OR OpsshRestoreRequired))" HideCondition="NOT OpsshUiElevated AND (OpsshScope = &quot;machine&quot; OR OpsshRestoreRequired)">
+      <Publish Property="REMOVE" Value="ALL" Order="1" Condition="1" />
+      <Publish Property="OpsshRestoreDecision" Value="{}" Order="2" Condition="1" />
+      <Publish Event="DoAction" Value="OpsshAuthorizeUserRestore" Order="3" Condition="OpsshScope = &quot;user&quot; AND OpsshRestoreRequired" />
+      <Publish Event="SpawnDialog" Value="OpsshRestoreError" Order="4" Condition="OpsshScope = &quot;user&quot; AND OpsshRestoreRequired AND NOT (OpsshRestoreDecision = &quot;approved&quot; OR OpsshRestoreDecision = &quot;canceled&quot;)" />
+      <Publish Event="EndDialog" Value="Exit" Order="5" Condition="OpsshScope = &quot;user&quot; AND OpsshRestoreRequired AND OpsshRestoreDecision = &quot;canceled&quot;" />
+      <Publish Event="Remove" Value="ALL" Order="6" Condition="OpsshScope = &quot;machine&quot; OR NOT OpsshRestoreRequired OR OpsshRestoreDecision = &quot;approved&quot;" />
+      <Publish Event="EndDialog" Value="Return" Order="7" Condition="OpsshScope = &quot;machine&quot; OR NOT OpsshRestoreRequired OR OpsshRestoreDecision = &quot;approved&quot;" />
+    </Control>
+  </Dialog>
+
+  <Dialog Id="OpsshRepairDlg" Width="370" Height="270" Title="[TWindow]" >
+    <?include Banner.wxi?>
+    <Control Id="Title" Type="Text" X="15" Y="15" Width="300" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}[TRepairTitle]" />
+    <Control Id="Description" Type="Text" X="25" Y="70" Width="320" Height="45" Transparent="yes" NoPrefix="yes" Text="[TRepairIntro]" />
+    <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Text="[TWixUICancel]" Cancel="yes">
+      <Publish Event="SpawnDialog" Value="CancelDlg" Order="1" Condition="1" />
+    </Control>
+    <Control Id="Apply" Type="PushButton" X="212" Y="243" Width="80" Height="17" Text="[TRepair]" Default="yes" ElevationShield="yes" ShowCondition="NOT OpsshUiElevated AND (OpsshScope = &quot;machine&quot;)" HideCondition="NOT (NOT OpsshUiElevated AND (OpsshScope = &quot;machine&quot;))">
+      <Publish Event="EndDialog" Value="Return" Order="1" Condition="1" />
+    </Control>
+    <Control Id="ApplyNoShield" Type="PushButton" X="212" Y="243" Width="80" Height="17" Text="[TRepair]" ShowCondition="NOT (NOT OpsshUiElevated AND (OpsshScope = &quot;machine&quot;))" HideCondition="NOT OpsshUiElevated AND (OpsshScope = &quot;machine&quot;)">
+      <Publish Event="EndDialog" Value="Return" Order="1" Condition="1" />
+    </Control>
+  </Dialog>
+
+  <Dialog Id="OpsshRestoreError" Width="260" Height="85" Title="[TWindow]" NoMinimize="yes">
+    <Control Id="Message" Type="Text" X="18" Y="13" Width="222" Height="32" Transparent="yes" NoPrefix="yes" Text="[TRestoreError]" />
+    <Control Id="OK" Type="PushButton" X="99" Y="57" Width="62" Height="17" Text="[TWixUIOK]" Default="yes" Cancel="yes">
+      <Publish Event="EndDialog" Value="Return" Order="1" Condition="1" />
+    </Control>
+  </Dialog>
+
+  <?include CancelDlg.wxi?>
+</Include>

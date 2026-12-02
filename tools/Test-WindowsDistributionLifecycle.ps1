@@ -6,13 +6,17 @@ param(
     [Parameter(Mandatory)][string]$InteropDirectory,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [Parameter(Mandatory)][string]$LegalDirectory,
-    [Parameter(Mandatory)][string]$WixPath
+    [Parameter(Mandatory)][string]$WixPath,
+    [string]$DisposableComputerName
 )
 
 $ErrorActionPreference = 'Stop'
-if (!$IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
-    $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') {
-    throw 'Run the installer lifecycle only on a disposable GitHub-hosted Windows x64 runner.'
+$hosted = $env:GITHUB_ACTIONS -ceq 'true' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and
+    $env:RUNNER_OS -ceq 'Windows' -and $env:RUNNER_ARCH -ceq 'X64'
+$namedVm = $DisposableComputerName -and $DisposableComputerName -ieq [Environment]::MachineName -and
+    @(Get-CimInstance Win32_ComputerSystem | Where-Object { $_.HypervisorPresent -and $_.Model -match 'Virtual|VMware|KVM|QEMU' }).Count -eq 1
+if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64' -or !($hosted -or $namedVm)) {
+    throw 'Run lifecycle provisioning on a disposable Windows x64 runner or an explicitly named test VM.'
 }
 $production = $null
 if (![version]::TryParse($Version, [ref]$production) -or $production.Build -lt 0 -or $production.Revision -ge 0 -or
@@ -65,6 +69,11 @@ $xml.Save($project)
     -Version $alternateVersion.ToString(3) -PackageDirectory $alternatePackages -WixPath $WixPath -LegalDirectory $LegalDirectory `
     -VerificationDirectory (Join-Path $OutputDirectory 'alternate-verification')
 
+$legacy = Join-Path $OutputDirectory 'legacy-flat-fixture.msi'
+& $WixPath build -acceptEula wix7 -arch x64 -ext WixToolset.Util.wixext -pdbtype none -d "Marker=$(Join-Path $repo 'LICENSE')" `
+    -intermediateFolder (Join-Path $OutputDirectory 'legacy-obj') -o $legacy (Join-Path $PSScriptRoot 'tests/LegacyFlatInstaller.wxs')
+if ($LASTEXITCODE -ne 0) { throw 'Could not build the frozen flat-layout MSI fixture.' }
+
 $arguments = @{
     PreviousPackageDirectory = $alternatePackages
     PreviousVersion = $alternateVersion.ToString(3)
@@ -72,6 +81,8 @@ $arguments = @{
     Version = $Version
     InteropDirectory = $InteropDirectory
     ProductionVersion = $Version
+    LegacyMsi = $legacy
+    DisposableComputerName = $DisposableComputerName
     ReportPath = (Join-Path $OutputDirectory 'lifecycle-report.json')
 }
 if ($alternateVersion -gt $production) {

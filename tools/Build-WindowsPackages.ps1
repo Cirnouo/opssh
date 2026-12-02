@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)][string]$Version,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [Parameter(Mandatory)][string]$WixPath,
-    [Parameter(Mandatory)][string]$LegalDirectory
+    [Parameter(Mandatory)][string]$LegalDirectory,
+    [string]$PortableDirectory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,7 +59,7 @@ function Add-Component([string]$Id, [string]$Identity, [string]$Directory) {
         Bitness = 'always64'
     }
     $null = Add-WixElement $component 'RegistryValue' @{
-        Root = 'HKCU'
+        Root = 'HKMU'
         Key = 'Software\opssh\Installer\Components'
         Name = $Id
         Type = 'integer'
@@ -73,52 +74,15 @@ function Invoke-Wix([string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "WiX $($Arguments[0]) failed with exit code $LASTEXITCODE." }
 }
 
-$releaseRoot = Get-Item -LiteralPath $ReleaseDirectory
-if (!$releaseRoot.PSIsContainer -or ($releaseRoot.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-    throw 'Use an ordinary Release directory.'
-}
-$licenseRoot = Get-Item -LiteralPath (Join-Path $LegalDirectory 'licenses')
-if (!$licenseRoot.PSIsContainer -or ($licenseRoot.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-    throw 'Use an ordinary licenses directory.'
-}
-$sourceFiles = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
-foreach ($root in @($releaseRoot, $licenseRoot)) {
-    $isRelease = $root -eq $releaseRoot
-    $included = 0
-    foreach ($item in Get-ChildItem -LiteralPath $root.FullName -Recurse -Force) {
-        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Package inputs contain a reparse point.' }
-        if ($item.PSIsContainer -or ($isRelease -and $item.Extension -ieq '.pdb')) { continue }
-        $relativePath = [IO.Path]::GetRelativePath($root.FullName, $item.FullName).Replace('\', '/')
-        if ($isRelease -and $item.Name -ieq 'opssh-portable.exe') {
-            throw 'Build the MSI from a fresh Release directory without the retired launcher.'
-        }
-        if (!$isRelease) { $relativePath = "licenses/$relativePath" }
-        if ($relativePath -cnotmatch '\A[A-Za-z0-9_. -]+(?:/[A-Za-z0-9_. -]+)*\z') {
-            throw 'Package inputs contain a filename outside the supported naming conventions.'
-        }
-        if (!$sourceFiles.TryAdd($relativePath, $item.FullName)) { throw 'Duplicate package path.' }
-        $included++
-    }
-    if (!$included) { throw 'Expected files in both Release and licenses.' }
-}
 $wixSource = 'licenses/wix/wix-7.0.1-source.zip'
-if (!$sourceFiles.ContainsKey($wixSource) -or (Get-Item -LiteralPath $sourceFiles[$wixSource]).Length -eq 0) {
-    throw 'The legal payload is missing the WiX corresponding source archive.'
-}
-foreach ($name in @(
-    'opssh-core.exe', 'opssh-agent-helper.exe', 'opssh-tray.exe', 'opssh-tray.dll', 'opssh-tray.pri',
-    'opssh-tray.deps.json', 'opssh-tray.runtimeconfig.json', 'Microsoft.UI.Xaml.dll', 'coreclr.dll', 'hostfxr.dll'
-)) {
-    if (!$sourceFiles.ContainsKey($name) -or (Get-Item -LiteralPath $sourceFiles[$name]).Length -eq 0) {
-        throw "Release is missing a nonempty $name."
+if ($PortableDirectory) {
+    $PortableDirectory = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($PortableDirectory,$PWD.ProviderPath))
+    $portableParent = [IO.Path]::GetDirectoryName($PortableDirectory)
+    if (!$portableParent -or !(Test-Path -LiteralPath $portableParent -PathType Container) -or
+        (Test-Path -LiteralPath $PortableDirectory) -or $PortableDirectory -ieq $OutputDirectory -or
+        $PortableDirectory.StartsWith($ReleaseDirectory + '\',[StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Choose a new portable directory separate from the package output and the Release inputs.'
     }
-}
-foreach ($name in @('LICENSE', 'THIRD-PARTY-NOTICES.md')) {
-    $item = Get-Item -LiteralPath (Join-Path $LegalDirectory $name)
-    if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or !$item.Length) {
-        throw "Use a nonempty regular file for $name."
-    }
-    if (!$sourceFiles.TryAdd($name, $item.FullName)) { throw "Release already contains $name." }
 }
 
 $actualWixVersion = Invoke-Wix @('--version')
@@ -130,19 +94,25 @@ $stem = "opssh-$Version-windows-x64"
 # Keep WiX source paths short while staging the final move on the output volume.
 $work = Join-Path $outputParent ('.opssh-' + [IO.Path]::GetRandomFileName())
 New-Item -ItemType Directory -Path $work | Out-Null
-$payload = Join-Path $work 'payload'
+$payload = if ($PortableDirectory) { Join-Path $portableParent ('.opssh-app-' + [Guid]::NewGuid().ToString('N')) } else { Join-Path $work 'payload' }
 $packages = Join-Path $work 'packages'
 try {
-    New-Item -ItemType Directory -Path $payload,$packages | Out-Null
+    & (Join-Path $PSScriptRoot 'New-WindowsApplicationLayout.ps1') -ReleaseDirectory $ReleaseDirectory -LegalDirectory $LegalDirectory -OutputDirectory $payload
+    New-Item -ItemType Directory -Path $packages | Out-Null
+    $sourceFiles = @{}
+    foreach ($item in Get-ChildItem -LiteralPath $payload -Recurse -File -Force) {
+        $relative = [IO.Path]::GetRelativePath($payload,$item.FullName).Replace('\','/')
+        $sourceFiles.Add($relative,$item.FullName)
+    }
     $document = [xml]::new()
     $wix = Add-WixElement $document 'Wix' @{}
     $fragment = Add-WixElement $wix 'Fragment' @{}
-    $directoryRef = Add-WixElement $fragment 'DirectoryRef' @{ Id = 'OpsshInstallDir' }
+    $directoryRef = Add-WixElement $fragment 'DirectoryRef' @{ Id = 'OPSSHINSTALLDIR' }
     $group = Add-WixElement $fragment 'ComponentGroup' @{ Id = 'Payload' }
     $directories = [Collections.Generic.Dictionary[string,System.Xml.XmlElement]]::new([StringComparer]::OrdinalIgnoreCase)
     $directories.Add('', $directoryRef)
 
-    $rootComponent = Add-Component 'InstallDirectory' 'directory/' 'OpsshInstallDir'
+    $rootComponent = Add-Component 'InstallDirectory' 'directory/' 'OPSSHINSTALLDIR'
     $null = Add-WixElement $rootComponent 'CreateFolder' @{}
     $null = Add-WixElement $rootComponent 'RemoveFolder' @{ Id = 'RemoveInstallDirectory'; On = 'uninstall' }
 
@@ -169,9 +139,7 @@ try {
             $directoryPath = $nextPath
         }
 
-        $path = Join-Path $payload ($relativePath.Replace('/', '\'))
-        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
-        [IO.File]::Copy($sourceFiles[$relativePath], $path)
+        $path = $sourceFiles[$relativePath]
         $identity = 'file/' + $relativePath.ToLowerInvariant()
         $suffix = (Get-Identity $identity).ToString('N')
         $component = Add-Component "FileComponent_$suffix" $identity $directory.GetAttribute('Id')
@@ -187,20 +155,23 @@ try {
         }
     }
 
-    $trayVersion = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $payload 'opssh-tray.dll')).Version
+    $trayVersion = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $payload 'opssh-runtime/opssh-tray.dll')).Version
     if ($trayVersion -ne [version]"$Version.0") { throw 'The Release tray assembly version differs from the package version.' }
     $payloadSource = Join-Path $work 'Payload.wxs'
     $document.Save($payloadSource)
 
     $msi = Join-Path $packages "$stem.msi"
+    $uiBuild = Join-Path $work 'ui'
+    & (Join-Path $PSScriptRoot 'Build-InstallerUI.ps1') -WixPath $WixPath -OutputDirectory $uiBuild -WixSourceArchive $sourceFiles[$wixSource]
     $wixBuild = @('build', '-acceptEula', 'wix7', '-arch', 'x64', '-pdbtype', 'none',
-        '-d', "Version=$Version", '-d', "MsiUpgradeCode=$msiUpgradeCode", '-ext', "WixToolset.Util.wixext/$wixVersion")
+        '-culture','en-US','-d', "Version=$Version", '-d', "MsiUpgradeCode=$msiUpgradeCode", '-d',"InstallerUI=$uiBuild")
     Push-Location -LiteralPath $repo
     try {
         Invoke-Wix ($wixBuild + @(
             (Join-Path $repo 'installer/Package.wxs'), $payloadSource,
             '-b', "payload=$payload", '-d', ('ProductCode=' + (Get-Identity "product/$Version").ToString('B')),
-            '-d', ('TrayFileId=File_' + (Get-Identity 'file/opssh-tray.exe').ToString('N')),
+            '-d', ('LauncherFileId=File_' + (Get-Identity 'file/opssh.exe').ToString('N')),
+            '-d', ('TrayFileId=File_' + (Get-Identity 'file/opssh-runtime/opssh-tray.exe').ToString('N')),
             '-intermediateFolder', (Join-Path $work 'msi-obj'), '-o', $msi
         ))
     } finally {
@@ -209,9 +180,16 @@ try {
     $manifest = [ordered]@{ version = $Version; architecture = 'x64'; files = @($files) }
     $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $packages 'payload-manifest.json') -Encoding utf8
     [IO.Directory]::Move($packages, $OutputDirectory)
+    if ($PortableDirectory) { [IO.Directory]::Move($payload,$PortableDirectory) }
     Write-Host 'Built the Windows x64 MSI.'
 } finally {
     # This path was created above under the explicit output parent.
     if ([IO.Path]::GetDirectoryName($work) -cne $outputParent) { throw 'Unexpected packaging work directory.' }
     Remove-Item -LiteralPath $work -Recurse -Force
+    if ($PortableDirectory -and [IO.Directory]::Exists($payload)) {
+        $owned = (Get-Item -LiteralPath $payload -Force).FullName
+        if ([IO.Path]::GetDirectoryName($owned) -ne $portableParent -or $owned -ne $payload -or
+            [IO.Path]::GetFileName($owned) -notmatch '^\.opssh-app-[0-9a-f]{32}$') { throw 'Unexpected portable staging directory.' }
+        Remove-Item -LiteralPath $owned -Recurse -Force
+    }
 }

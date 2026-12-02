@@ -1,0 +1,37 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- Based on WiX 7.0.1 ProgressDlg, copyright .NET Foundation and contributors (MS-RL). -->
+  <Package Name="opssh" Manufacturer="opssh contributors" Version="1.0.0" Language="1033" Codepage="936" Scope="perUser" InstallerVersion="500"
+           ProductCode="{00280529-376A-4DEF-B9BD-EEC54C9EB188}" UpgradeCode="{AD076B0D-910B-4D37-BC36-1D51361052EA}">
+    <!-- MsiOpenPackageEx(IGNOREMACHINESTATE) opens this dialog-only database as a restricted session. -->
+    <Launch Condition="0" Message="This database supplies dialog resources for opssh Setup." />
+    <Binary Id="OpsshBanner" SourceFile="$(var.InstallerUI)/bannrbmp.bmp" />
+    <Binary Id="OpsshInfo" SourceFile="$(var.InstallerUI)/info.ico" />
+    <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+    <UI>
+      <?include Fonts.wxi?>
+      <?include CancelDlg.wxi?>
+      <Dialog Id="ProgressDlg" Width="370" Height="270" Title="[TWindow]" Modeless="yes">
+        <?include Banner.wxi?>
+        <Control Id="Title" Type="Text" X="20" Y="15" Width="330" Height="15" Transparent="yes" Text="{\WixUI_Font_Title}[OpsshProgressTitle]" />
+        <Control Id="Description" Type="Text" X="20" Y="65" Width="330" Height="35" Text="[OpsshProgressIntro]" />
+        <Control Id="StatusLabel" Type="Text" X="20" Y="100" Width="50" Height="12" Transparent="yes" NoPrefix="yes" Text="[TProgressDlgStatusLabel]" />
+        <Control Id="ActionText" Type="Text" X="70" Y="100" Width="282" Height="14" Text=" ">
+          <Subscribe Event="ActionText" Attribute="Text" />
+        </Control>
+        <Control Id="ProgressBar" Type="ProgressBar" X="20" Y="115" Width="330" Height="10" ProgressBlocks="yes">
+          <Subscribe Event="SetProgress" Attribute="Progress" />
+        </Control>
+        <Control Id="HistoryLabel" Type="Text" X="20" Y="138" Width="330" Height="12" Transparent="yes" NoPrefix="yes" Text="[TActionLog]" />
+        <Control Id="History" Type="Text" X="20" Y="152" Width="330" Height="70" Text=" " NoPrefix="yes">
+          <Subscribe Event="ActionData" Attribute="Text" />
+        </Control>
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="[TWixUIBack]" Disabled="yes" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Text="[TWixUINext]" Disabled="yes" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Text="[TWixUICancel]" Cancel="yes" DisableCondition="OpsshCancelRequested">
+          <Publish Event="SpawnDialog" Value="CancelDlg" Order="1" Condition="NOT OpsshCancelRequested" />
+        </Control>
+      </Dialog>
+    </UI>
+    <Feature Id="View" Title="Dialog resources" />
+  </Package>
+</Wix>

@@ -17,6 +17,7 @@ public sealed partial class App : Application
     private DashboardWindow? settings;
     private RectInt32 settingsRestoreBounds;
     private TrayIcon icon = null!;
+    private Opssh.Installation.TrayShutdown? installerShutdown;
     private Mutex? instance;
     private CoreProcess? core;
     private CoreSession? session;
@@ -50,6 +51,26 @@ public sealed partial class App : Application
         if (TryRunDashboardFixture(args.Arguments))
             return;
 #endif
+        if (Environment.GetCommandLineArgs() is [_, "--unregister-notifications", var instanceId, var originalUser])
+        {
+            Environment.ExitCode = AppNotifications.RemoveInstalledRegistration(instanceId, originalUser) ? 0 : 1;
+            Exit();
+            return;
+        }
+        if (Environment.GetCommandLineArgs() is [_, "--finish-setup", var startup and ("0" or "1"), var launch and ("0" or "1")])
+        {
+            var enable = startup == "1";
+            if (LoginStartup.Set(enable) != (enable ? LoginStartupStatus.On : LoginStartupStatus.Off))
+            {
+                Strings.Use(UiPreferences.Load().ResolveLanguage());
+                _ = MessageBoxW(0, Strings.Get("Dashboard.StartupSaveFailed"), "opssh", 0x30);
+            }
+            if (launch == "0")
+            {
+                Exit();
+                return;
+            }
+        }
         instance = ClaimLogonInstance();
         if (instance is null)
         {
@@ -78,16 +99,16 @@ public sealed partial class App : Application
         icon.OpenRequested += OpenSettings;
         icon.RestartRequested += () => _ = StartCoreAsync();
         icon.QuitRequested += () => _ = QuitAsync();
+        try { installerShutdown = new(() => dispatcher.TryEnqueue(() => _ = QuitAsync())); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or UnauthorizedAccessException or InvalidOperationException) { }
         StartDiagnostics();
-        _ = Environment.GetCommandLineArgs() switch
-        {
-            [_, "--install-login"] => CompleteInstallationAsync(enableDefaultAgent: false),
-            [_, "--install-login-default"] => CompleteInstallationAsync(enableDefaultAgent: true),
-            _ => StartCoreAsync()
-        };
+        _ = StartCoreAsync();
         if (preferences.AutoCheckUpdates)
             _ = CheckForUpdatesAsync(atStartup: true);
     }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int MessageBoxW(nint owner, string text, string caption, uint flags);
 
     private static Mutex? ClaimLogonInstance()
     {
@@ -680,6 +701,8 @@ public sealed partial class App : Application
         if (quitting)
             return;
         quitting = true;
+        installerShutdown?.Dispose();
+        installerShutdown = null;
         signingApprovals.SetOwner(null);
         StopDiagnostics();
         updateCancellation?.Cancel();

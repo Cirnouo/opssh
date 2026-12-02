@@ -1,0 +1,14 @@
+<Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Dialog Id="CancelDlg" Width="260" Height="85" Title="[TWindow]" NoMinimize="yes">
+    <Control Id="Icon" Type="Icon" X="15" Y="15" Width="24" Height="24" IconSize="32" Text="OpsshInfo" />
+    <Control Id="Prompt" Type="Text" X="48" Y="15" Width="194" Height="30" Transparent="yes" NoPrefix="yes" Text="[TCancelPrompt]" />
+    <Control Id="Yes" Type="PushButton" X="72" Y="57" Width="56" Height="17" Text="[TWixUIYes]">
+      <Publish Property="OpsshCancelRequested" Value="1" Order="1" Condition="1" />
+      <Publish Event="EndDialog" Value="Return" Order="2" Condition="OpsshViewOnly" />
+      <Publish Event="EndDialog" Value="Exit" Order="3" Condition="NOT OpsshViewOnly" />
+    </Control>
+    <Control Id="No" Type="PushButton" X="132" Y="57" Width="56" Height="17" Text="[TWixUINo]" Default="yes" Cancel="yes">
+      <Publish Event="EndDialog" Value="Return" Order="1" Condition="1" />
+    </Control>
+  </Dialog>
+</Include>

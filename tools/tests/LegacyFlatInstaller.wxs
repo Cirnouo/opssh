@@ -1,0 +1,30 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <!-- Frozen process guard and directory setter from the flat per-user MSI at 043d2e39.
+       The disposable fixture installs a text marker as its only payload. -->
+  <Package Name="opssh" Manufacturer="opssh contributors" Version="0.0.0" Language="1033" InstallerVersion="500"
+           ProductCode="{5968A535-6409-4A0B-86E3-A08D46D2274F}" UpgradeCode="{51789FE4-B851-4225-8E02-B09E6E2C4696}" Scope="perUser">
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="A newer version of opssh is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+    <Property Id="REBOOT" Value="ReallySuppress" />
+    <util:CloseApplication Id="DetectOpsshTray" Target="opssh-tray.exe" Property="OpsshTrayRunning" RebootPrompt="no" />
+    <util:CloseApplication Id="DetectOpsshCore" Target="opssh-core.exe" Property="OpsshCoreRunning" RebootPrompt="no" />
+    <util:CloseApplication Id="DetectOpsshHelper" Target="opssh-agent-helper.exe" Property="OpsshHelperRunning" RebootPrompt="no" />
+    <CustomAction Id="OpsshInUse" Error="Quit opssh before installing, repairing, or removing it." />
+    <InstallExecuteSequence>
+      <Custom Action="override Wix4CloseApplications_$(sys.BUILDARCHSHORT)" After="CostFinalize" />
+      <Custom Action="OpsshInUse" After="Wix4CloseApplications_$(sys.BUILDARCHSHORT)"
+              Condition="OpsshTrayRunning OR OpsshCoreRunning OR OpsshHelperRunning" />
+      <Custom Action="override Wix4CheckRebootRequired_$(sys.BUILDARCHSHORT)" Suppress="yes" />
+    </InstallExecuteSequence>
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="OpsshInstallDir" Name="opssh">
+        <Component Id="Marker" Guid="{5C65FDF4-7F58-438D-9749-A4A75A0D1BDA}" Bitness="always64">
+          <File Source="$(var.Marker)" Name="opssh-legacy-fixture.txt" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <SetProperty Id="OpsshInstallDir" Before="CostInitialize" Sequence="both" Value="[LocalAppDataFolder]Programs\opssh\" />
+    <Feature Id="Main" Title="opssh"><ComponentRef Id="Marker" /></Feature>
+  </Package>
+</Wix>

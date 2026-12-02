@@ -10,11 +10,26 @@ Use opssh to sign with SSH keys from 1Password Desktop in the built-in Windows x
 
 You need Windows x64 with the built-in OpenSSH client, PowerShell, and a signed-in 1Password desktop app with an SSH Key item. For your first connection, use an SSH host that already accepts the item's public key.
 
-When a stable release is available, download the Windows x64 MSI. It installs for the current user under `%LOCALAPPDATA%\Programs\opssh`. The installer and opssh binaries are unsigned. [GitHub Releases](https://github.com/Cirnouo/opssh/releases)
+When a stable release is available, download the Windows x64 MSI. The installer and opssh binaries are unsigned. [GitHub Releases](https://github.com/Cirnouo/opssh/releases)
 
-On the first interactive install, **Start opssh when I sign in to Windows** and **Set opssh as the default SSH agent** start checked. Clear startup to disable the agent choice, or choose **Skip** to finish without applying either setting. If Windows asks to change the OpenSSH service, confirm the change to finish setting the default agent. On an upgrade, repair, or quiet install, manage these settings from opssh. Open **opssh** from the Start menu.
+1. Open the MSI. Setup starts in your Windows display language if it supports it. Choose **English** or **简体中文**. On the next page, read the Apache License 2.0 and select the agreement checkbox to continue. Both languages display the original English license, which you can print. The installed folder also contains `LICENSE`, `THIRD-PARTY-NOTICES.md`, and the component licenses under `licenses`. [opssh license](../../LICENSE) · [Third-party notices](../../THIRD-PARTY-NOTICES.md)
+2. Choose **Install just for you** for a current-user installation under `%LOCALAPPDATA%\Programs\opssh`, or **Install for all users of this machine** for a shared installation under `%ProgramFiles%\opssh`. Select **Change** to browse for a different folder. Your account needs write access for a current-user installation. For all users, choose an administrator-controlled folder.
+3. Review the scope and folder and select **Install**. If Windows asks for administrator approval, approve the request to begin installation. Declining closes the operation before the progress page. When your account already has the required access, setup proceeds directly to progress.
+4. On the first installation, **Start opssh when I sign in to Windows** is selected and **Launch opssh now** is clear. Choose each independently, then select **Finish**. Both apply to your Windows account even for an all-users installation. You can open **opssh** from the Start menu later. To make it the default SSH agent, use **Settings → SSH integration**.
 
-Before uninstalling, turn off **Start at Windows sign-in** and confirm **Restore OpenSSH** if prompted. If opssh is running, right-click the tray icon and choose **Quit opssh** before installing, repairing, upgrading, or uninstalling. For an installed copy, use Windows **Installed apps** to manage the application. Uninstall removes the application files and Start menu shortcut. It keeps your settings and public key index under `%LOCALAPPDATA%\opssh`.
+**Upgrade or repair.** Open the newer MSI to upgrade. Windows Installer asks the registered tray and core to close before replacing files. An upgrade, repair, or quiet installation preserves your sign-in and launch choices. If you need to keep an active signing session, finish it before continuing.
+
+Older MSIs that installed `opssh-tray.exe` directly in the application folder check all opssh processes by name. If setup reports that another copy is running, quit that copy (including a portable tray), retry the upgrade, then reopen it. Installations with the new `opssh-runtime` layout check the registered files.
+
+**Uninstall.** Choose **Uninstall** for opssh in Windows **Installed apps**, or reopen the installed version's MSI. A current-user installation appears in that user's list. An all-users installation appears for everyone. The entry opens the opssh removal confirmation. Review what will happen to the default SSH agent, select **Remove**, and approve the Windows prompt if it appears. When this installation owns the default agent, removal releases its pipe and restores the installed Windows OpenSSH service to automatic startup and running. An absent service is skipped. With another owner, its agent remains available. The completion page offers **Show action log** to review the result.
+
+After you confirm, setup asks the tray from this installation to exit and waits for its core and helper. If another application has a file from the installation open, save your work there and release the file before retrying. An independent portable copy can keep running.
+
+For unattended deployment, use the installation entry's `QuietUninstallString`. It uses the same MSI product code in quiet mode and suppresses automatic restarts. If restoring the default agent requires administrator consent, use the interactive entry or start quiet removal with the required rights.
+
+Removal cleans up the application files, Start menu shortcut and this installation's startup registrations. Its default SSH agent choice expires with the installation. You can choose the agent again after reinstalling. Account settings, the public key index and logs stay in `%LOCALAPPDATA%\opssh`. If setup reports an incomplete rollback, review the action log and repair the installation before retrying.
+
+If setup cannot remove a Windows notification registration, sign in to the account that used notifications and retry from **Installed apps** with normal user privileges. If the program files were removed separately, repair the MSI first.
 
 For a source checkout, see [development and contributions](../../CONTRIBUTING.md).
 
