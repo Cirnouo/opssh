@@ -1,0 +1,66 @@
+<Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- Based on WiX 7.0.1 ExitDialog, UserExit and FatalError (Microsoft Reciprocal License). -->
+  <Dialog Id="ExitDialog" Width="370" Height="270" Title="[TWindow]" >
+    <?include Side.wxi?>
+    <Control Id="Title" Type="Text" X="135" Y="20" Width="220" Height="50" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Bigger}[OpsshSuccessTitle]" />
+    <Control Id="Description" Type="Text" X="135" Y="75" Width="220" Height="35" Transparent="yes" NoPrefix="yes" Text="[TExitDialogDescription]" />
+    <Control Id="Detail" Type="Text" X="135" Y="113" Width="220" Height="67" Text="[OpsshResultDetail]" Transparent="yes" NoPrefix="yes" />
+    <Control Id="Finish" Type="PushButton" X="236" Y="243" Width="56" Height="17" Text="[TWixUIFinish]" Default="yes" Cancel="yes">
+      <Publish Event="MsiLaunchApp" Value="[#$(var.LauncherFileId)] --finish-setup 0 0" Order="1" Condition="OpsshFreshInstall AND NOT OpsshStartup AND NOT OpsshLaunch" />
+      <Publish Event="MsiLaunchApp" Value="[#$(var.LauncherFileId)] --finish-setup 0 1" Order="2" Condition="OpsshFreshInstall AND NOT OpsshStartup AND OpsshLaunch" />
+      <Publish Event="MsiLaunchApp" Value="[#$(var.LauncherFileId)] --finish-setup 1 0" Order="3" Condition="OpsshFreshInstall AND OpsshStartup AND NOT OpsshLaunch" />
+      <Publish Event="MsiLaunchApp" Value="[#$(var.LauncherFileId)] --finish-setup 1 1" Order="4" Condition="OpsshFreshInstall AND OpsshStartup AND OpsshLaunch" />
+      <Publish Event="EndDialog" Value="Return" Order="10" Condition="1" />
+    </Control>
+    <Control Id="Startup" Type="CheckBox" X="135" Y="190" Width="222" Height="16" Property="OpsshStartup" CheckBoxValue="1" Text="[Tlogin]" ShowCondition="OpsshFreshInstall" HideCondition="NOT OpsshFreshInstall" />
+    <Control Id="Launch" Type="CheckBox" X="135" Y="208" Width="222" Height="16" Property="OpsshLaunch" CheckBoxValue="1" Text="[Tlaunch]" ShowCondition="OpsshFreshInstall" HideCondition="NOT OpsshFreshInstall" />
+    <Control Id="ViewLog" Type="PushButton" X="20" Y="243" Width="98" Height="17" Text="[TlogDetails]" >
+      <Publish Event="DoAction" Value="OpsshReadHistory" Order="1" Condition="1" />
+      <Publish Event="SpawnDialog" Value="OpsshLogDlg" Order="2" Condition="1" />
+    </Control>
+    <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="[TWixUIBack]" Disabled="yes" />
+    <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Text="[TWixUICancel]" Disabled="yes" />
+  </Dialog>
+
+  <Dialog Id="UserExit" Width="370" Height="270" Title="[TWindow]" >
+    <?include Side.wxi?>
+    <Control Id="Title" Type="Text" X="135" Y="20" Width="220" Height="50" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Bigger}[OpsshCancelTitle]" />
+    <Control Id="Description" Type="Text" X="135" Y="75" Width="220" Height="90" Transparent="yes" NoPrefix="yes" Text="[TCancelResult]" />
+    <Control Id="ViewLog" Type="PushButton" X="20" Y="243" Width="98" Height="17" Text="[TlogDetails]" >
+      <Publish Event="DoAction" Value="OpsshReadHistory" Order="1" Condition="1" />
+      <Publish Event="SpawnDialog" Value="OpsshLogDlg" Order="2" Condition="1" />
+    </Control>
+    <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="[TWixUIBack]" Disabled="yes" />
+    <Control Id="Finish" Type="PushButton" X="236" Y="243" Width="56" Height="17" Text="[TWixUIFinish]" Default="yes" Cancel="yes">
+      <Publish Event="EndDialog" Value="Return" Order="10" Condition="1" />
+    </Control>
+    <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Text="[TWixUICancel]" Disabled="yes" />
+  </Dialog>
+
+  <Dialog Id="FatalError" Width="370" Height="270" Title="[TWindow]" >
+    <?include Side.wxi?>
+    <Control Id="Title" Type="Text" X="135" Y="20" Width="220" Height="50" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Bigger}[OpsshFailureTitle]" />
+    <Control Id="Description" Type="Text" X="135" Y="75" Width="220" Height="90" Transparent="yes" NoPrefix="yes" Text="[TFailureResult]" />
+    <Control Id="ViewLog" Type="PushButton" X="20" Y="243" Width="98" Height="17" Text="[TlogDetails]" >
+      <Publish Event="DoAction" Value="OpsshReadHistory" Order="1" Condition="1" />
+      <Publish Event="SpawnDialog" Value="OpsshLogDlg" Order="2" Condition="1" />
+    </Control>
+    <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="[TWixUIBack]" Disabled="yes" />
+    <Control Id="Finish" Type="PushButton" X="236" Y="243" Width="56" Height="17" Text="[TWixUIFinish]" Default="yes" Cancel="yes">
+      <Publish Event="EndDialog" Value="Return" Order="10" Condition="1" />
+    </Control>
+    <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Text="[TWixUICancel]" Disabled="yes" />
+  </Dialog>
+
+  <Dialog Id="OpsshLogDlg" Width="370" Height="270" Title="[TWindow]" >
+    <?include Banner.wxi?>
+    <Control Id="Title" Type="Text" X="15" Y="6" Width="320" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}[TActionLog]" />
+    <Control Id="Description" Type="Text" X="25" Y="23" Width="335" Height="18" Transparent="yes" NoPrefix="yes" Text="[OpsshLogIntro]" />
+    <Control Id="History" Type="ListBox" X="20" Y="57" Width="330" Height="160" Property="OpsshHistoryItem" Sorted="yes" Sunken="yes">
+      <ListBox Property="OpsshHistoryItem"><ListItem Value="empty" Text=" " /></ListBox>
+    </Control>
+    <Control Id="OK" Type="PushButton" X="236" Y="243" Width="56" Height="17" Text="[TWixUIOK]" Default="yes" Cancel="yes">
+      <Publish Event="EndDialog" Value="Return" Order="1" Condition="1" />
+    </Control>
+  </Dialog>
+</Include>

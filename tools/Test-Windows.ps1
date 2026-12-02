@@ -105,8 +105,10 @@ try {
     Invoke-Checked 'tray-publish' dotnet @('publish',$tray,'--no-restore','-c','Release','-p:DebugType=none',
         '-p:DebugSymbols=false','-p:OpsshHelperPrebuilt=true',"-p:OpsshBuiltHelper=$serviceHelper",'-o',$releaseDir)
     Invoke-Checked 'core-build' go @('build','-mod=readonly','-trimpath',$linkerFlags,'-o',(Join-Path $releaseDir 'opssh-core.exe'),'./cmd/opssh-core')
+    Invoke-Checked 'launcher-build' go @('build','-mod=readonly','-trimpath','-ldflags=-H windowsgui','-o',
+        (Join-Path $releaseDir 'opssh.exe'),'./cmd/opssh')
 
-    foreach ($name in @('opssh-core.exe','opssh-agent-helper.exe','opssh-tray.exe','opssh-tray.dll','opssh-tray.pri','Microsoft.UI.Xaml.dll')) {
+    foreach ($name in @('opssh.exe','opssh-core.exe','opssh-agent-helper.exe','opssh-tray.exe','opssh-tray.dll','opssh-tray.pri','Microsoft.UI.Xaml.dll')) {
         $item = Get-Item -LiteralPath (Join-Path $releaseDir $name)
         if ($item.Length -eq 0) { throw "Empty release component: $name" }
     }

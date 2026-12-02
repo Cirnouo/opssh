@@ -13,11 +13,11 @@ opssh 是面向 Windows x64 系统 OpenSSH 客户端的 SSH 代理。它使用 1
 
 ## 安装
 
-正式发行版发布后，请下载 Windows x64 MSI，为当前用户安装。完成页可选择登录 Windows 时启动 opssh，以及将其设为默认 SSH 代理。安装后可从开始菜单打开 **opssh**。安装器和 opssh 二进制文件均未签名。[GitHub 发行版](https://github.com/Cirnouo/opssh/releases)
+正式发行版发布后，请下载 Windows x64 MSI。可用简体中文或英语为自己或电脑上的所有用户安装。首次安装时，完成页默认勾选「登录 Windows 时启动 opssh」，「立即启动 opssh」默认不勾选。两项可独立选择，点击「完成」后生效。也可以从开始菜单打开 **opssh**。安装器和 opssh 二进制文件均未签名。[GitHub 发行版](https://github.com/Cirnouo/opssh/releases)
 
 首个正式发行版发布前，可按[源码构建步骤](CONTRIBUTING.md#verify-and-submit)运行 opssh。
 
-如果 opssh 正在运行，请在安装、修复、升级或卸载前，从托盘菜单选择 **退出 opssh**。安装位置和卸载时保留的数据见[安装与维护步骤](docs/user-guide/README.zh-Hans.md#install)。
+用户指南介绍如何选择安装位置、何时需要管理员批准、如何升级或卸载，以及卸载时如何处理 Windows OpenSSH 代理。[安装与维护步骤](docs/user-guide/README.zh-Hans.md#install)
 
 ## 快速开始
 

@@ -1,0 +1,106 @@
+WixUINext	&Next	下一步(&N)
+WixUIBack	&Back	上一步(&B)
+WixUICancel	Cancel	取消
+WixUIFinish	&Finish	完成(&F)
+WixUIOK	OK	确定
+Retry	&Retry	重试(&R)
+Ignore	&Ignore	忽略(&I)
+FilesInUseTitle	Files are in use	文件正在使用中
+FilesInUseIntro	Close the application using these opssh files, then select Retry. You can cancel setup and return later.	请关闭正在使用此次安装文件的应用，再单击“重试”。也可以取消安装，稍后再试。
+WixUIPrint	&Print	打印(&P)
+WixUIYes	&Yes	是(&Y)
+WixUINo	&No	否(&N)
+InstallDirDlgChange	&Change...	更改(&C)...
+VerifyReadyDlgInstall	&Install	安装(&I)
+VerifyReadyDlgRemove	&Remove	删除(&R)
+InstallScopeDlgPerUser	Install &just for you ([LogonUser])	只为您([LogonUser])安装(&J)
+InstallScopeDlgPerMachine	Install for all users of this &machine	为此计算机的所有用户安装(&M)
+LicenseAgreementDlgLicenseAcceptedCheckBox	I &accept the terms in the License Agreement	我接受许可协议中的条款(&A)
+LicenseAgreementDlgTitle	End-User License Agreement	最终用户许可协议
+LicenseAgreementDlgDescription	Please read the following license agreement carefully	请认真阅读以下许可协议
+InstallScopeDlgTitle	Installation Scope	安装范围
+InstallScopeDlgDescription	Choose the installation scope and folder	选择安装范围和文件夹
+InstallScopeDlgPerUserDescription	[ProductName] will be installed in a per-user folder and be available just for your user account. You do not need local Administrator privileges.	[ProductName] 将安装在每用户文件夹中并且仅供您的用户帐户使用。您不需要本地管理员特权。
+InstallScopeDlgPerMachineDescription	[ProductName] will be installed in a per-machine folder by default and be available for all users. You can change the default installation folder. You must have local Administrator privileges.	[ProductName] 默认情况下安装在每计算机文件夹中并且可供所有用户使用。您可以更改默认安装文件夹，并且必须具有本地管理员特权。
+InstallDirDlgTitle	Destination Folder	目标文件夹
+InstallDirDlgDescription	Click Next to install to the default folder or click Change to choose another.	单击“下一步”安装到默认文件夹或单击“更改”选择其他位置。
+InstallDirDlgFolderLabel	Install [ProductName] to:	[ProductName] 安装位置:
+VerifyReadyDlgInstallTitle	Ready to install [ProductName]	已准备好安装 [ProductName]
+VerifyReadyDlgInstallText	Click Install to begin the installation. Click Back to review or change any of your installation settings. Click Cancel to exit the wizard.	单击“安装”开始安装。单击“上一步”查看或更改任何安装设置。单击“取消”退出向导。
+VerifyReadyDlgRemoveTitle	Ready to remove [ProductName]	已准备好删除 [ProductName]
+ProgressDlgTitleInstalling	Installing [ProductName]	正在安装 [ProductName]
+ProgressDlgTextInstalling	Please wait while the Setup Wizard installs [ProductName].	安装向导正在安装 [ProductName]，请稍候。
+ProgressDlgTitleRemoving	Removing [ProductName]	正在删除 [ProductName]
+ProgressDlgTextRemoving	Please wait while the Setup Wizard removes [ProductName].	安装向导正在删除 [ProductName]，请稍候。
+ProgressDlgStatusLabel	Status:	状态:
+ExitDialogTitle	Completed the [ProductName] Setup Wizard	[ProductName] 安装向导已完成
+ExitDialogDescription	Click the Finish button to exit the Setup Wizard.	单击“完成”按钮退出安装向导。
+BrowseDlgTitle	Change destination folder	更改目标文件夹
+BrowseDlgDescription	Browse to the destination folder	浏览到目标文件夹
+BrowseDlgComboLabel	&Look in:	查找范围(&L):
+BrowseDlgPathLabel	&Folder name:	文件夹名称(&F):
+languageHeading	Setup language	安装语言
+languageIntro	Choose the language to use during installation.	选择安装过程中使用的语言。
+languageField	Language	语言
+languageHint	Setup starts with the Windows display language when it is supported.	安装程序优先使用受支持的 Windows 显示语言。
+user	Just me	仅为我安装
+machine	All users	为所有用户安装
+directoryError	Enter a local Windows folder, such as C:\Apps\opssh.	请输入 Windows 本地文件夹，例如 C:\Apps\opssh。
+protectedDirectory	Choose a writable local folder for a current-user installation.	为当前用户安装时，请选择可写入的本地文件夹。
+machineDirectory	For an all-users installation, choose a folder outside user profiles and Windows folders.	为所有用户安装时，请选择用户配置文件和 Windows 目录以外的文件夹。
+removeBody	The uninstall removes opssh program files, shortcuts, and its Windows registrations.	卸载将移除 opssh 程序文件、快捷方式和 Windows 注册项。
+dataKept	Your settings and user data will be kept.	你的设置和用户数据将保留。
+restoreNotice	opssh is the default SSH agent. Uninstall will release the default pipe and restore Windows OpenSSH if the service is installed.	opssh 是默认 SSH 代理。卸载会释放默认管道；如果已安装 Windows OpenSSH 服务，则会恢复该服务。
+otherNotice	The current default SSH agent will be left in place.	当前默认 SSH 代理将继续使用。
+finishEffect	These options take effect when you select Finish.	点击“完成”后，这些选项才会生效。
+login	Start opssh when I sign in to Windows	登录 Windows 时启动 opssh
+launch	Launch opssh now	立即启动 opssh
+removed	opssh was uninstalled	opssh 已卸载
+removedIntro	Windows Installer completed removal.	Windows Installer 已完成卸载。
+dataPreserved	Your settings and user data were kept.	你的设置和用户数据已保留。
+restoreDone	Windows OpenSSH is running and starts automatically.	Windows OpenSSH 正在运行，且已设为自动启动。
+restoreSkipped	The default pipe was released. The Windows OpenSSH service is not installed.	默认管道已释放。此计算机未安装 Windows OpenSSH 服务。
+installCanceled	Setup was canceled	安装已取消
+removeCanceled	Uninstall was canceled	卸载已取消
+installFailed	Setup could not install opssh	无法安装 opssh
+removeFailed	Uninstall could not remove opssh	无法卸载 opssh
+partialRollback	Rollback could not restore every change. Review the action log and repair the installation before trying again.	部分更改无法回滚。请查看操作日志并修复安装，然后重试。
+logDetails	Show action log	查看操作日志
+Window	opssh Setup	opssh 安装程序
+ActionLog	Action log	操作日志
+LogIntro	Actions reported by Windows Installer during this operation.	Windows Installer 在本次操作中报告的操作。
+CancelPrompt	Are you sure you want to cancel this operation?	确定要取消本次操作吗？
+FailureResult	Windows Installer reported an error. Open the action log for the recorded steps.	Windows Installer 报告错误。请查看操作日志，了解已记录的步骤。
+CancelResult	Windows Installer canceled the operation. Open the action log for the recorded steps.	Windows Installer 已取消本次操作。请查看操作日志，了解已记录的步骤。
+RestoreError	Windows could not authorize restoration of the SSH agent. You can try again or cancel uninstall.	Windows 未能授权恢复 SSH 代理。你可以重试或取消卸载。
+Up	Up one folder	上一级文件夹
+NewFolder	Create a new folder	创建新文件夹
+Repair	&Repair	修复(&R)
+RepairTitle	Ready to repair opssh	已准备好修复 opssh
+RepairIntro	Click Repair to restore the installed program files.	单击“修复”以还原已安装的程序文件。
+Repairing	Repairing opssh	正在修复 opssh
+RepairDone	opssh was repaired	opssh 已修复
+Prepare	Preparing the operation	正在准备操作
+ProgressUnavailable	Windows Installer could not open the progress window.	Windows Installer 无法打开进度窗口。
+InstallFiles	Installing program files	正在安装程序文件
+RemoveFiles	Removing program files	正在移除程序文件
+CreateShortcuts	Creating Start menu shortcuts	正在创建开始菜单快捷方式
+RemoveShortcuts	Removing Start menu shortcuts	正在移除开始菜单快捷方式
+WriteRegistryValues	Writing application registrations	正在写入应用注册项
+RemoveRegistryValues	Removing application registrations	正在移除应用注册项
+RegisterProduct	Registering opssh with Windows Installer	正在向 Windows Installer 注册 opssh
+UnpublishFeatures	Removing Windows Installer registrations	正在移除 Windows Installer 注册项
+PublishProduct	Publishing opssh in Installed apps	正在“已安装的应用”中注册 opssh
+Rollback	Rolling back changes	正在回滚更改
+Finalize	Finalizing the operation	正在完成操作
+RestoreFailed	Windows OpenSSH could not be restored.	无法恢复 Windows OpenSSH。
+NoActions	No execution steps have been reported.	尚未收到执行步骤。
+Completed	Windows Installer completed the operation.	Windows Installer 已完成操作。
+Canceled	Windows Installer canceled the operation.	Windows Installer 已取消操作。
+Failed	Windows Installer reported an error.	Windows Installer 报告错误。
+BeforeExecution	Windows Installer stopped before executing changes to installed files.	Windows Installer 已在开始更改已安装文件前停止。
+ClosingProcesses	Waiting for the registered opssh application to close	正在等待此次安装的 opssh 应用退出
+ClosedProcesses	Verified that the registered tray and core are closed.	已确认此次安装的托盘和核心进程均已退出。
+StartupFolder	Prepared the protected logon task folder.	已准备受保护的登录启动任务文件夹。
+RemovedIntegrations	Removed this installation’s Windows startup registrations.	已移除此安装对应的 Windows 登录启动注册。
+RollbackReported	Windows Installer ran its rollback sequence.	Windows Installer 已执行回滚序列。

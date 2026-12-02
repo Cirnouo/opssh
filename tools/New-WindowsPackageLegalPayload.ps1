@@ -18,6 +18,16 @@ if (Test-Path -LiteralPath $OutputDirectory) { throw 'Choose a fresh legal paylo
 [void][IO.Directory]::CreateDirectory($OutputDirectory)
 Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $OutputDirectory
 Copy-Item -LiteralPath (Join-Path $root 'third_party/licenses') -Destination (Join-Path $OutputDirectory 'licenses') -Recurse
+$adapted = Join-Path $OutputDirectory 'licenses/wix/opssh'
+foreach ($name in 'Banner.wxi','Side.wxi','Fonts.wxi','CancelDlg.wxi','FileDialogs.wxi','WizardDialogs.wxi','ResultDialogs.wxi','ViewData.wxs','Wizard/Strings.tsv') {
+    $source = Join-Path $root "installer/$name"
+    $destination = Join-Path $adapted $name
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
+    [IO.File]::Copy($source, $destination)
+    if ((Get-FileHash -LiteralPath $source).Hash -cne (Get-FileHash -LiteralPath $destination).Hash) {
+        throw 'The derived WixUI source differs from the packaged source.'
+    }
+}
 $notices = [IO.File]::ReadAllText((Join-Path $root 'THIRD-PARTY-NOTICES.md'))
 [IO.File]::WriteAllText((Join-Path $OutputDirectory 'THIRD-PARTY-NOTICES.md'),
     $notices.Replace('](third_party/licenses/', '](licenses/'))

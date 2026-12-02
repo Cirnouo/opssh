@@ -26,20 +26,6 @@ public sealed partial class App
             defaultAgent.Read() is { Enabled: false, Pending: null, LegacyInterrupted: false }) &&
         LoginStartup.Set(enabled) == (enabled ? LoginStartupStatus.On : LoginStartupStatus.Off);
 
-    private async Task CompleteInstallationAsync(bool enableDefaultAgent)
-    {
-        var startupEnabled = SetLoginStartup(true);
-        await StartCoreAsync();
-        if (quitting || startupEnabled && !enableDefaultAgent)
-            return;
-        OpenSettings();
-        settings?.SelectAppearance();
-        if (!startupEnabled)
-            ShowMessage("Dashboard.StartupSaveFailed");
-        else if (session?.IsConnected == true)
-            settings?.EnableDefaultAgentAfterInstall();
-    }
-
     private bool SetWaitForPassword(bool wait)
     {
         var next = preferences with { WaitForPassword = wait };

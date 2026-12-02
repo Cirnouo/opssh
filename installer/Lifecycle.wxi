@@ -1,0 +1,60 @@
+<Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- The single native maintenance executable is embedded inside this DTF Binary cabinet. -->
+  <Binary Id="OpsshLifecycleCA" SourceFile="$(var.InstallerUI)/LifecycleCA.dll" />
+  <Property Id="OPSSHRESTORECAPABILITY" Secure="yes" Hidden="yes" />
+  <Property Id="OpsshApplyMachine" Hidden="yes" />
+  <Property Id="OpsshUndoMachine" Hidden="yes" />
+  <Property Id="OpsshCommitMachine" Hidden="yes" />
+  <Property Id="OpsshApplyUser" Hidden="yes" />
+  <Property Id="OpsshUndoUser" Hidden="yes" />
+  <Property Id="OpsshCommitUser" Hidden="yes" />
+  <Property Id="OpsshApplyOriginalUser" Hidden="yes" />
+  <Property Id="OpsshUndoOriginalUser" Hidden="yes" />
+  <Property Id="OpsshCommitOriginalUser" Hidden="yes" />
+  <Property Id="OpsshRetireLinkedNotifications" Hidden="yes" />
+  <Property Id="OpsshCleanupOriginalUser" Hidden="yes" />
+  <Property Id="OpsshCleanupMachine" Hidden="yes" />
+  <Property Id="OpsshCleanupUser" Hidden="yes" />
+
+  <CustomAction Id="OpsshInspectRemoval" BinaryRef="OpsshLifecycleCA" DllEntry="InspectRemoval" />
+  <CustomAction Id="OpsshAuthorizeUserRestore" BinaryRef="OpsshLifecycleCA" DllEntry="AuthorizeUserRestore" HideTarget="yes" />
+  <CustomAction Id="OpsshPlanLifecycle" BinaryRef="OpsshLifecycleCA" DllEntry="PlanLifecycle" HideTarget="yes" />
+  <CustomAction Id="OpsshUndoOriginalUser" BinaryRef="OpsshLifecycleCA" DllEntry="Undo" Execute="rollback" Impersonate="yes" HideTarget="yes" Return="ignore" />
+  <CustomAction Id="OpsshApplyOriginalUser" BinaryRef="OpsshLifecycleCA" DllEntry="Apply" Execute="deferred" Impersonate="yes" HideTarget="yes" />
+  <CustomAction Id="OpsshCommitOriginalUser" BinaryRef="OpsshLifecycleCA" DllEntry="Commit" Execute="commit" Impersonate="yes" HideTarget="yes" />
+  <CustomAction Id="OpsshApplyMachine" BinaryRef="OpsshLifecycleCA" DllEntry="Apply" Execute="deferred" Impersonate="no" HideTarget="yes" Return="check" />
+  <CustomAction Id="OpsshUndoMachine" BinaryRef="OpsshLifecycleCA" DllEntry="Undo" Execute="rollback" Impersonate="no" HideTarget="yes" Return="ignore" />
+  <CustomAction Id="OpsshCommitMachine" BinaryRef="OpsshLifecycleCA" DllEntry="Commit" Execute="commit" Impersonate="no" HideTarget="yes" Return="check" />
+  <CustomAction Id="OpsshApplyUser" BinaryRef="OpsshLifecycleCA" DllEntry="Apply" Execute="deferred" Impersonate="yes" HideTarget="yes" Return="check" />
+  <CustomAction Id="OpsshUndoUser" BinaryRef="OpsshLifecycleCA" DllEntry="Undo" Execute="rollback" Impersonate="yes" HideTarget="yes" Return="ignore" />
+  <CustomAction Id="OpsshCommitUser" BinaryRef="OpsshLifecycleCA" DllEntry="Commit" Execute="commit" Impersonate="yes" HideTarget="yes" Return="check" />
+  <CustomAction Id="OpsshRetireNotifications" FileRef="$(var.TrayFileId)"
+                ExeCommand="--unregister-notifications [OpsshPreviousInstance] [UserSID]"
+                Execute="deferred" Impersonate="yes" Return="check" />
+  <CustomAction Id="OpsshRetireLinkedNotifications" BinaryRef="OpsshLifecycleCA" DllEntry="RetireLinkedNotifications"
+                Execute="deferred" Impersonate="yes" HideTarget="yes" Return="check" />
+  <CustomAction Id="OpsshCleanupOriginalUser" BinaryRef="OpsshLifecycleCA" DllEntry="Cleanup" Execute="commit" Impersonate="yes" HideTarget="yes" Return="ignore" />
+  <CustomAction Id="OpsshCleanupMachine" BinaryRef="OpsshLifecycleCA" DllEntry="Cleanup" Execute="commit" Impersonate="no" HideTarget="yes" Return="ignore" />
+  <CustomAction Id="OpsshCleanupUser" BinaryRef="OpsshLifecycleCA" DllEntry="Cleanup" Execute="commit" Impersonate="yes" HideTarget="yes" Return="ignore" />
+
+  <InstallExecuteSequence>
+    <Custom Action="OpsshPlanLifecycle" Before="OpsshPrepareProgress" Condition="NOT UPGRADINGPRODUCTCODE" />
+    <Custom Action="OpsshUndoUser" After="OpsshBeginProgress" Condition="OpsshPlanUser" />
+    <Custom Action="OpsshApplyUser" After="OpsshUndoUser" Condition="OpsshPlanUser" />
+    <Custom Action="OpsshUndoMachine" After="OpsshApplyUser" Condition="OpsshPlanMachine" />
+    <Custom Action="OpsshApplyMachine" After="OpsshUndoMachine" Condition="OpsshPlanMachine" />
+    <Custom Action="OpsshUndoOriginalUser" After="OpsshApplyMachine" Condition="OpsshPlanOriginalUser" />
+    <Custom Action="OpsshApplyOriginalUser" After="OpsshUndoOriginalUser" Condition="OpsshPlanOriginalUser" />
+    <Custom Action="OpsshRetireNotifications" After="OpsshApplyOriginalUser" Condition="OpsshRemoveNotifications" />
+    <Custom Action="OpsshRetireLinkedNotifications" After="OpsshRetireNotifications" Condition="OpsshRemoveLinkedNotifications" />
+    <!-- RemoveExistingProducts is unconditional on a fresh install. Always flush the
+         execution script, including progress and registered shutdown, before that action. -->
+    <InstallExecute After="OpsshRetireLinkedNotifications" />
+    <Custom Action="OpsshCommitOriginalUser" Before="OpsshCommitMachine" Condition="OpsshPlanOriginalUser" />
+    <Custom Action="OpsshCommitUser" Before="OpsshCleanupOriginalUser" Condition="OpsshPlanUser" />
+    <Custom Action="OpsshCommitMachine" Before="OpsshCommitUser" Condition="OpsshPlanMachine" />
+    <Custom Action="OpsshCleanupOriginalUser" Before="OpsshCleanupMachine" Condition="OpsshPlanOriginalUser" />
+    <Custom Action="OpsshCleanupMachine" Before="OpsshCleanupUser" Condition="OpsshPlanMachine" />
+    <Custom Action="OpsshCleanupUser" Before="OpsshEndProgress" Condition="OpsshPlanUser" />
+  </InstallExecuteSequence>
+</Include>

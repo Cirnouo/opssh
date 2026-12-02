@@ -11,20 +11,7 @@ public sealed partial class DashboardWindow
 
     private sealed record AgentStep(DefaultAgentStage Stage, Border Indicator, TextBlock Status, TextBlock Detail);
 
-    internal void EnableDefaultAgentAfterInstall()
-    {
-        if (DashboardRoot.IsLoaded)
-            _ = ChangeDefaultAgentAsync(true, confirmed: true);
-        else
-            DashboardRoot.Loaded += Apply;
-        void Apply(object sender, RoutedEventArgs args)
-        {
-            DashboardRoot.Loaded -= Apply;
-            _ = ChangeDefaultAgentAsync(true, confirmed: true);
-        }
-    }
-
-    private async Task<bool> ChangeDefaultAgentAsync(bool enable, bool confirmed = false)
+    private async Task<bool> ChangeDefaultAgentAsync(bool enable)
     {
         if (closed || changingIntegration || activeDialog is not null)
             return false;
@@ -42,7 +29,7 @@ public sealed partial class DashboardWindow
             CloseButtonText = Strings.Get("Dashboard.Cancel"),
             DefaultButton = ContentDialogButton.Close
         };
-        if (!confirmed && actions.RequiresServiceElevation?.Invoke(enable) == true)
+        if (actions.RequiresServiceElevation?.Invoke(enable) == true)
         {
             dialog.PrimaryButtonStyle = StyleFor("DashboardElevationButtonStyle");
             AutomationProperties.SetHelpText(dialog, Strings.Get("Startup.ElevationRequired"));
@@ -63,8 +50,6 @@ public sealed partial class DashboardWindow
             args.Cancel = true;
             StartChange();
         };
-        if (confirmed)
-            dialog.Opened += (_, _) => StartChange();
 
         void StartChange()
         {

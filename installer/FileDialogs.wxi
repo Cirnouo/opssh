@@ -1,0 +1,42 @@
+<Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- Windows Installer's reserved dialog contracts follow WiX 7.0.1 ErrorDlg
+       and FilesInUse (Microsoft Reciprocal License). -->
+  <Property Id="ErrorDialog" Value="ErrorDlg" />
+  <Dialog Id="ErrorDlg" Width="280" Height="108" Title="opssh" ErrorDialog="yes">
+    <Control Id="ErrorText" Type="Text" X="44" Y="12" Width="224" Height="60" TabSkip="no" NoPrefix="yes" Text="opssh" />
+    <Control Id="ErrorIcon" Type="Icon" X="14" Y="14" Width="20" Height="20" FixedSize="yes" IconSize="32" Text="OpsshInfo" />
+    <Control Id="Y" Type="PushButton" X="110" Y="82" Width="58" Height="17" TabSkip="yes" Text="[TWixUIYes]">
+      <Publish Event="EndDialog" Value="ErrorYes" />
+    </Control>
+    <Control Id="N" Type="PushButton" X="110" Y="82" Width="58" Height="17" TabSkip="yes" Text="[TWixUINo]">
+      <Publish Event="EndDialog" Value="ErrorNo" />
+    </Control>
+    <Control Id="A" Type="PushButton" X="110" Y="82" Width="58" Height="17" TabSkip="yes" Text="[TWixUICancel]">
+      <Publish Event="EndDialog" Value="ErrorAbort" />
+    </Control>
+    <Control Id="C" Type="PushButton" X="110" Y="82" Width="58" Height="17" TabSkip="yes" Text="[TWixUICancel]">
+      <Publish Event="EndDialog" Value="ErrorCancel" />
+    </Control>
+    <Control Id="I" Type="PushButton" X="110" Y="82" Width="58" Height="17" TabSkip="yes" Text="[TIgnore]">
+      <Publish Event="EndDialog" Value="ErrorIgnore" />
+    </Control>
+    <Control Id="O" Type="PushButton" X="110" Y="82" Width="58" Height="17" TabSkip="yes" Text="[TWixUIOK]">
+      <Publish Event="EndDialog" Value="ErrorOk" />
+    </Control>
+    <Control Id="R" Type="PushButton" X="110" Y="82" Width="58" Height="17" TabSkip="yes" Text="[TRetry]">
+      <Publish Event="EndDialog" Value="ErrorRetry" />
+    </Control>
+  </Dialog>
+  <Dialog Id="FilesInUse" Width="370" Height="270" Title="[TWindow]" KeepModeless="yes">
+    <?include Banner.wxi?>
+    <Control Id="Retry" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="[TRetry]">
+      <Publish Event="EndDialog" Value="Retry" />
+    </Control>
+    <Control Id="Exit" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="[TWixUICancel]">
+      <Publish Event="EndDialog" Value="Exit" />
+    </Control>
+    <Control Id="Title" Type="Text" X="15" Y="6" Width="320" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}[TFilesInUseTitle]" />
+    <Control Id="Intro" Type="Text" X="22" Y="66" Width="326" Height="43" NoPrefix="yes" Text="[TFilesInUseIntro]" />
+    <Control Id="List" Type="ListBox" X="22" Y="111" Width="326" Height="110" Property="FileInUseProcess" Sunken="yes" />
+  </Dialog>
+</Include>

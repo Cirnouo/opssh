@@ -20,18 +20,22 @@ internal enum DefaultAgentStage
     RollingBackAfterFailure
 }
 
-internal sealed class DefaultAgent(IOpenSshService service, string path, IServiceTransaction authorization)
+internal sealed class DefaultAgent(IOpenSshService service, string? path, IServiceTransaction authorization)
 {
     internal sealed record Intent(string Nonce, bool From, bool To, bool FromMachine, bool Machine, bool VerifiedTerminal = false);
     internal sealed record Journal(int Version, bool Enabled, bool Machine = false, Intent? Pending = null,
         bool Legacy = false, bool LegacyInterrupted = false);
 
-    internal static DefaultAgent ForCurrentUser() => new(new OpenSshService(),
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "opssh", "system-agent.json"),
-        new ServiceTransaction());
+    internal static DefaultAgent ForCurrentUser()
+    {
+        var file = LoginStartup.DefaultAgentFileName();
+        var path = file is null ? null : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "opssh", file);
+        return new(new OpenSshService(), path, new ServiceTransaction());
+    }
 
     internal Journal? Read()
     {
+        if (path is null) return null;
         try
         {
             using var input = File.OpenRead(path);
@@ -308,6 +312,7 @@ internal sealed class DefaultAgent(IOpenSshService service, string path, IServic
 
     private void Save(Journal journal)
     {
+        if (path is null) throw new IOException("The installation identity is unavailable.");
         var directory = Path.GetDirectoryName(path);
         if (!Path.IsPathFullyQualified(path) || directory is null)
             throw new IOException("The default agent settings path is invalid.");

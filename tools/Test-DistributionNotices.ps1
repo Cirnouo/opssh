@@ -64,7 +64,7 @@ try {
         [Environment]::SetEnvironmentVariable($name, $buildEnvironment[$name])
     }
     $expectedByBinary = @{}
-    foreach ($binary in 'opssh-core','opssh-agent-helper') {
+    foreach ($binary in 'opssh','opssh-core','opssh-agent-helper','opssh-install-maintenance') {
         $selected = @(go list -mod=readonly -deps -f '{{if .Module}}{{.Module.Path}}{{end}}' "./cmd/$binary" |
             Where-Object { $_ -and $_ -ne 'opssh' } | Sort-Object -Unique)
         if ($LASTEXITCODE -ne 0) { throw "Could not identify production dependencies for $binary." }
@@ -102,6 +102,8 @@ try {
     }
     if ($ReleaseDirectory) {
         foreach ($binary in $expectedByBinary.Keys) {
+            # Maintenance is built into the MSI Binary table during packaging.
+            if ($binary -ceq 'opssh-install-maintenance') { continue }
             $image = Get-Item -LiteralPath (Join-Path $ReleaseDirectory "$binary.exe")
             $builtJson = @(go version -m -json $image.FullName)
             if ($LASTEXITCODE -ne 0) { throw "Could not inspect the built $binary." }

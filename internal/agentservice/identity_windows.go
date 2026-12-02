@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"unsafe"
@@ -16,6 +17,7 @@ type trayProcess struct {
 	pid, session uint32
 	created      int64
 	owner        binding
+	runtimeID    string
 }
 
 func live(h windows.Handle) bool {
@@ -141,6 +143,19 @@ func openTray(pid uint32) (*trayProcess, error) {
 	if err != nil || selfID != id {
 		return nil, errParticipant
 	}
+	receiptID := id
+	runtimeDir := filepath.Dir(tray)
+	if strings.EqualFold(filepath.Base(runtimeDir), "opssh-runtime") {
+		root := filepath.Dir(runtimeDir)
+		launcher, err := os.Lstat(filepath.Join(root, "opssh.exe"))
+		if err != nil || !launcher.Mode().IsRegular() {
+			return nil, errParticipant
+		}
+		receiptID, err = InstallationID(root)
+		if err != nil {
+			return nil, err
+		}
+	}
 	sid, err := processSID(h, pid, session)
 	if err != nil || sid == "" {
 		return nil, errParticipant
@@ -154,7 +169,7 @@ func openTray(pid uint32) (*trayProcess, error) {
 		return nil, errParticipant
 	}
 	ok = true
-	return &trayProcess{h: h, pid: pid, session: session, created: born, owner: binding{sid, id}}, nil
+	return &trayProcess{h: h, pid: pid, session: session, created: born, runtimeID: id, owner: binding{sid, receiptID}}, nil
 }
 
 func (t *trayProcess) ownsCore(pid uint32) bool {
@@ -181,7 +196,7 @@ func (t *trayProcess) ownsCore(pid uint32) bool {
 		return false
 	}
 	install, err := InstallationID(filepath.Dir(name))
-	if err != nil || install != t.owner.InstallID {
+	if err != nil || install != t.runtimeID {
 		return false
 	}
 	sid, err := processSID(h, pid, session)
