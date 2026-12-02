@@ -12,7 +12,9 @@ namespace Opssh.Installation
     // identifiers needed to recreate this install's fixed, least-privilege tasks.
     internal static class InstallIntegrations
     {
-        private const string Pending = @"Software\opssh\InstallationRollback";
+        private const string ProductKey = @"Software\opssh";
+        private const string PendingKey = "InstallationRollback";
+        private const string Pending = ProductKey + "\\" + PendingKey;
         private const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
         private static void Validate(string nonce, bool machine, string sid)
@@ -45,16 +47,28 @@ namespace Opssh.Installation
             if (!machine) return hive.CreateSubKey(Pending + "\\" + nonce, true);
             var descriptor = new RegistrySecurity();
             descriptor.SetSecurityDescriptorSddlForm("O:BAG:BAD:P(A;;KA;;;SY)(A;;KA;;;BA)");
-            var key = hive.CreateSubKey(Pending + "\\" + nonce, RegistryKeyPermissionCheck.ReadWriteSubTree,
-                RegistryOptions.None, descriptor);
-            var flags = AccessControlSections.Owner | AccessControlSections.Access;
-            var security = key.GetAccessControl(flags);
-            if (!security.AreAccessRulesProtected || security.GetSecurityDescriptorSddlForm(flags) != descriptor.GetSecurityDescriptorSddlForm(flags))
+            // Give the application key its normal inherited access. Setup and the tray
+            // read installation metadata there with the original user's token.
+            using (var product = hive.CreateSubKey(ProductKey, true))
+            using (var journal = product.CreateSubKey(PendingKey, RegistryKeyPermissionCheck.ReadWriteSubTree,
+                RegistryOptions.None, descriptor))
             {
-                key.Dispose();
-                throw new UnauthorizedAccessException();
+                var key = journal.CreateSubKey(nonce, RegistryKeyPermissionCheck.ReadWriteSubTree,
+                    RegistryOptions.None, descriptor);
+                try
+                {
+                    var flags = AccessControlSections.Owner | AccessControlSections.Access;
+                    var security = key.GetAccessControl(flags);
+                    if (!security.AreAccessRulesProtected || security.GetSecurityDescriptorSddlForm(flags) != descriptor.GetSecurityDescriptorSddlForm(flags))
+                        throw new UnauthorizedAccessException();
+                    return key;
+                }
+                catch
+                {
+                    key.Dispose();
+                    throw;
+                }
             }
-            return key;
         }
 
         private static string Binding(string launcher)
