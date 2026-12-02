@@ -45,12 +45,21 @@ namespace Opssh.Installation
             var action = allActions[0];
             var principal = allPrincipals[0];
             var trigger = allTriggers[0];
-            return action.Name == TaskSchema + "Exec" && principal.Name == TaskSchema + "Principal" &&
+            if (!(action.Name == TaskSchema + "Exec" && principal.Name == TaskSchema + "Principal" &&
                 trigger.Name == TaskSchema + "LogonTrigger" && String.Equals((string)action.Element(TaskSchema + "Command"), launcher, StringComparison.OrdinalIgnoreCase) &&
                 String.IsNullOrEmpty((string)action.Element(TaskSchema + "Arguments")) &&
                 (string)principal.Element(TaskSchema + "LogonType") == "InteractiveToken" &&
                 (string)principal.Element(TaskSchema + "RunLevel") != "HighestAvailable" &&
-                (string)principal.Element(TaskSchema + "UserId") == user && (string)trigger.Element(TaskSchema + "UserId") == user;
+                (string)principal.Element(TaskSchema + "UserId") == user)) return false;
+            string triggerUser = (string)trigger.Element(TaskSchema + "UserId");
+            if (triggerUser == user) return true;
+            // Task Scheduler can serialize the logon trigger using the account's qualified name.
+            try
+            {
+                string account = new SecurityIdentifier(user).Translate(typeof(NTAccount)).Value;
+                return String.Equals(triggerUser, account, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (IdentityNotMappedException) { return false; }
         }
 
         private static string Definition(string user, string launcher)
