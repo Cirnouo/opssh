@@ -43,6 +43,13 @@ public static class LifecycleActions
         return ActionResult.Failure;
     }
 
+    private static ActionResult FilesInUse(Session session, string language)
+    {
+        return Explain(session, language == "zh-CN"
+            ? "另一个进程正在使用此次安装的 opssh 文件。请释放文件后重试。"
+            : "Another process is using files from this opssh installation. Release those files and retry.");
+    }
+
     private static int Inspect(InstalledProduct product, string nonce)
     {
         using (var helper = MaintenanceImage.Open(MaintenanceImage.BundledPath))
@@ -134,6 +141,9 @@ public static class LifecycleActions
                 sid = product.UserSid;
                 cache = product.CachedPackage;
                 registered = true;
+                // Refuse pre-existing conflicts before MSI opens the removal transaction.
+                if (InstalledProcesses.HasDeleteSharingConflict(InstalledProduct.PayloadFiles(root, cache)))
+                    return FilesInUse(session, session["OPSSHLANGUAGE"]);
                 int broker = 0;
                 string cap = session["OPSSHRESTORECAPABILITY"];
                 if (!machine && !String.IsNullOrEmpty(cap))
@@ -291,9 +301,7 @@ public static class LifecycleActions
                     string root = Path.GetDirectoryName(data["launcher"]);
                     bool closedTray = InstalledProcesses.StopAndWait(root);
                     if (!InstalledProcesses.CanReplaceFiles(root, InstalledProduct.PayloadFiles(root, data["cache"]), false))
-                        return Explain(session, data["language"] == "zh-CN"
-                            ? "另一个进程正在使用此次安装的 opssh 文件。请释放文件后重试。"
-                            : "Another process is using files from this opssh installation. Release those files and retry.");
+                        return FilesInUse(session, data["language"]);
                     if (closedTray) Effect(session, "closed-running-tray");
                     Effect(session, "stopped");
                 }

@@ -168,6 +168,23 @@ namespace Opssh.Installation
             return false;
         }
 
+        private static int DeleteAccessError(string path)
+        {
+            using (var file = CreateFile(path, 0x10000, 7, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero))
+                return file.IsInvalid ? Marshal.GetLastWin32Error() : 0;
+        }
+
+        internal static bool HasDeleteSharingConflict(string[] payload)
+        {
+            foreach (string path in payload)
+            {
+                int error = DeleteAccessError(path);
+                // Only a confirmed sharing conflict is conclusive before authorized shutdown.
+                if (error == 32 || error == 33) return true;
+            }
+            return false;
+        }
+
         internal static bool CanReplaceFiles(string root, string[] payload, bool allowSupervised)
         {
             var files = new List<string>();
@@ -180,14 +197,10 @@ namespace Opssh.Installation
                     // A data file need not be mapped as a module for another
                     // process to hold it without delete sharing.
                     if (!allowSupervised)
-                    using (var file = CreateFile(path, 0x10000, 7, IntPtr.Zero, 3, 0, IntPtr.Zero))
                     {
-                        if (file.IsInvalid)
-                        {
-                            int error = Marshal.GetLastWin32Error();
-                            if (error == 2 || error == 3) continue;
-                            return false;
-                        }
+                        int error = DeleteAccessError(path);
+                        if (error == 2 || error == 3) continue;
+                        if (error != 0) return false;
                     }
                     files.Add(path);
                 }
