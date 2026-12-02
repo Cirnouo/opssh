@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Xml.Linq;
 
@@ -76,9 +77,11 @@ namespace Opssh.Installation
             {
                 // Root names can predate this installation. Reuse only the expected protected folder.
                 dynamic existing = scheduler.GetFolder("\\" + FolderName);
-                var acl = new System.Security.AccessControl.RawSecurityDescriptor((string)existing.GetSecurityDescriptor(5));
-                var expected = new System.Security.AccessControl.RawSecurityDescriptor(FolderSecurity);
-                var wanted = System.Security.AccessControl.AccessControlSections.Owner | System.Security.AccessControl.AccessControlSections.Access;
+                var acl = new RawSecurityDescriptor((string)existing.GetSecurityDescriptor(5));
+                var expected = new RawSecurityDescriptor(FolderSecurity);
+                // Task Scheduler can record auto-inheritance in the descriptor of a protected folder.
+                acl.SetFlags(acl.ControlFlags & ~ControlFlags.DiscretionaryAclAutoInherited);
+                var wanted = AccessControlSections.Owner | AccessControlSections.Access;
                 if (acl.GetSddlForm(wanted) != expected.GetSddlForm(wanted)) throw new UnauthorizedAccessException();
                 return false;
             }

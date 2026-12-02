@@ -121,6 +121,8 @@ try {
         }
         Enable-InstalledStartup $null
         Enable-InstalledStartup $TestUser
+        # Repair must reuse the protected folder, preserving both accounts' tasks.
+        Invoke-FixtureMsi @('/famus', $code, '/qn', '/norestart')
         $other = [Security.Principal.NTAccount]::new([Environment]::MachineName, $TestUser.UserName)
         $otherSid = $other.Translate([Security.Principal.SecurityIdentifier]).Value
         $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
