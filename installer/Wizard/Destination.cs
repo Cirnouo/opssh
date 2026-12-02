@@ -19,19 +19,31 @@ internal static class Destination
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeFileHandle CreateFile(string path, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
 
-    private static string ProductInfo(string product, int context, string property)
+    private static string ProductInfo(string product, SecurityIdentifier user, int context, string property)
     {
         if (String.IsNullOrEmpty(product)) return null;
         var value = new StringBuilder(1024);
         uint length = (uint)value.Capacity;
-        return MsiGetProductInfoEx(product, null, context, property, value, ref length) == 0 ? value.ToString() : null;
+        uint result = MsiGetProductInfoEx(product, context == 4 ? null : user.Value, context, property, value, ref length);
+        if (result == 1605 || result == 1608) return null;
+        if (result != 0) throw new InvalidOperationException("Cannot inspect the registered product.");
+        return value.ToString();
     }
 
-    private static int Context(string product)
+    private static int Context(string product, SecurityIdentifier user)
     {
-        foreach (int context in new[] { 2, 1, 4 })
-            if (ProductInfo(product, context, "State") == "5") return context;
-        return 0;
+        bool service = user.IsWellKnown(WellKnownSidType.LocalSystemSid) ||
+            user.IsWellKnown(WellKnownSidType.LocalServiceSid) || user.IsWellKnown(WellKnownSidType.NetworkServiceSid);
+        int found = 0;
+        foreach (int context in new[] { 1, 2, 4 })
+        {
+            // Service identities are not supported per-user installation owners.
+            if (context != 4 && service) continue;
+            if (ProductInfo(product, user, context, "State") != "5") continue;
+            if (found != 0) return -1;
+            found = context;
+        }
+        return found;
     }
 
     internal static string Default(Session session, bool machine)
@@ -50,13 +62,20 @@ internal static class Destination
     internal static bool Initialize(Session session)
     {
         string product = session["ProductCode"];
-        int context = Context(product);
-        if (context == 0)
+        string sid = session["UserSID"];
+        if (String.IsNullOrEmpty(sid))
+            using (var identity = WindowsIdentity.GetCurrent()) sid = identity.User.Value;
+        var user = new SecurityIdentifier(sid);
+        int context = Context(product, user);
+        if (context < 0) return false;
+        if (context == 0 && String.IsNullOrEmpty(session["Installed"]) &&
+            String.IsNullOrEmpty(session["REMOVE"]) && String.IsNullOrEmpty(session["REINSTALL"]))
         {
             var related = new StringBuilder(39);
             for (uint i = 0; i < 32 && MsiEnumRelatedProducts(session["UpgradeCode"], 0, i, related) == 0; i++)
             {
-                context = Context(related.ToString());
+                context = Context(related.ToString(), user);
+                if (context < 0) return false;
                 if (context != 0) { product = related.ToString(); session["OpsshRelated"] = "1"; break; }
             }
         }
@@ -74,9 +93,9 @@ internal static class Destination
         Guid instance = Guid.Empty;
         if (context != 0)
         {
-            string installed = ProductInfo(product, context, "InstallLocation");
-            using (var root = RegistryKey.OpenBaseKey(machine ? RegistryHive.LocalMachine : RegistryHive.CurrentUser, RegistryView.Registry64))
-            using (var key = root.OpenSubKey(InstallKey))
+            string installed = ProductInfo(product, user, context, "InstallLocation");
+            using (var root = RegistryKey.OpenBaseKey(machine ? RegistryHive.LocalMachine : RegistryHive.Users, RegistryView.Registry64))
+            using (var key = root.OpenSubKey(machine ? InstallKey : user.Value + "\\" + InstallKey))
             {
                 if (key != null)
                 {
